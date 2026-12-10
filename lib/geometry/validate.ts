@@ -228,12 +228,13 @@ export function validateBuild(parts: BuildPart[], opts: ValidateOptions): Valida
       clip: "A clip must sit on the handle bar at the same height, parallel to it",
       bar: "A clip must sit on the handle bar at the same height, parallel to it",
     };
+    const PLAIN: Record<string, string> = { towball: "ball", towsocket: "socket", clip: "clip", bar: "handle bar", finger1: "1-finger hinge", finger2: "2-finger hinge" };
     hint: for (const a of ports) for (const b of ports) {
       if (comp[a.i] === comp[b.i]) continue;
       for (const pa of a.ports) for (const pb of b.ports) {
         if (MATE_WITH[pa.type] !== pb.type) continue;
         if (Math.hypot(pa.world[0] - pb.world[0], pa.world[2] - pb.world[2]) > 1.5) continue;
-        errors.push(`Hint: #${a.i}'s ${pa.type === "bar" ? "handle bar" : pa.type.replace("tow", "")} and #${b.i}'s ${pb.type === "bar" ? "handle bar" : pb.type.replace("tow", "")} are close but don't line up. ${HOW[pa.type]}.`);
+        errors.push(`Hint: #${a.i}'s ${PLAIN[pa.type]} and #${b.i}'s ${PLAIN[pb.type]} are close but don't line up. ${HOW[pa.type]}.`);
         break hint;
       }
     }
