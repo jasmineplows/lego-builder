@@ -48,14 +48,14 @@ function studsOn(def: PartDef, topY: number, hollow = false): THREE.BufferGeomet
   return cells.map(([x, z]) => studGeometry(x, z, topY, hollow));
 }
 
-// Joint features of the articulated parts: which side they stick out of, where along that edge, and how far (studs).
+// Joint features of the articulated parts: which side they stick out of, where along that edge, and how far (studs; ball and socket: to the joint point).
 type Joint = { type: "ball" | "socket" | "clip" | "finger" | "handle"; side: "back" | "left" | "right" | "top"; along: number; len: number };
 const JOINTS: Record<string, Joint[]> = {
-  "14417": [{ type: "ball", side: "back", along: 1, len: 0.9 }],
-  "14418": [{ type: "socket", side: "right", along: 0.5, len: 0.75 }],
-  "14704": [{ type: "socket", side: "back", along: 1, len: 0.75 }],
-  "22890": [{ type: "ball", side: "right", along: 0.5, len: 0.9 }],
-  "14419": [{ type: "ball", side: "left", along: 0.5, len: 0.9 }, { type: "socket", side: "right", along: 0.5, len: 0.75 }],
+  "14417": [{ type: "ball", side: "back", along: 1, len: 0.5 }],
+  "14418": [{ type: "socket", side: "right", along: 0.5, len: 0.5 }],
+  "14704": [{ type: "socket", side: "back", along: 1, len: 0.5 }],
+  "22890": [{ type: "ball", side: "right", along: 0.5, len: 0.5 }],
+  "14419": [{ type: "ball", side: "left", along: 0.5, len: 0.5 }, { type: "socket", side: "right", along: 0.5, len: 0.5 }],
   "60470b": [{ type: "clip", side: "back", along: 0.5, len: 1.2 }, { type: "clip", side: "back", along: 1.5, len: 1.2 }],
   "11476": [{ type: "clip", side: "back", along: 1, len: 1.2 }],
   "63868": [{ type: "clip", side: "right", along: 0.5, len: 1.2 }],
@@ -63,7 +63,7 @@ const JOINTS: Record<string, Joint[]> = {
   "60897": [{ type: "clip", side: "back", along: 0.5, len: 1.2 }],
   "44567b": [{ type: "finger", side: "back", along: 1, len: 1.3 }],
   "50340": [{ type: "finger", side: "back", along: 0.5, len: 1.3 }, { type: "finger", side: "back", along: 1.5, len: 1.3 }],
-  "57909b": [{ type: "ball", side: "right", along: 1, len: 1.6 }],
+  "57909b": [{ type: "ball", side: "right", along: 1, len: 1.3 }],
   "48336": [{ type: "handle", side: "back", along: 1, len: 0.8 }],
   "2540": [{ type: "handle", side: "back", along: 1, len: 0.8 }],
   "60478": [{ type: "handle", side: "right", along: 0.5, len: 0.8 }],
@@ -103,19 +103,25 @@ function jointFeature(f: Joint, w: number, H: number): THREE.BufferGeometry {
   };
   switch (f.type) {
     case "ball": {
-      const r = H > 0.5 ? 0.3 : 0.25;
-      const neck = new THREE.CylinderGeometry(0.1, 0.1, f.len - r, 10);
+      // centred on the joint point (len out), so posing turns it in place
+      const [r, neckR] = H > 0.5 ? [0.3, 0.1] : [0.2, 0.18];
+      const neck = new THREE.CylinderGeometry(neckR, neckR, f.len, 12);
       neck.rotateZ(Math.PI / 2);
-      neck.translate((f.len - r) / 2, yc, 0);
+      neck.translate(f.len / 2, yc, 0);
       const ball = new THREE.SphereGeometry(r, 16, 12);
-      ball.translate(f.len - r, yc, 0);
+      ball.translate(f.len, yc, 0);
       parts.push(neck.toNonIndexed(), ball.toNonIndexed());
       break;
     }
-    case "socket":
-      slab(0, f.len - 0.35, 0.15);
-      flatRing(f.len - 0.35, 0.27, 0.08);
+    case "socket": {
+      // a chunky cup around the ball, centred on the joint point (len out), open away from the plate
+      slab(0, f.len, 0.2);
+      const cup = new THREE.SphereGeometry(0.34, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.7);
+      cup.rotateZ(Math.PI / 2);
+      cup.translate(f.len, yc, 0);
+      parts.push(cup.toNonIndexed());
       break;
+    }
     case "clip":
       slab(0, 0.5, 0.12);
       flatRing(f.len - 0.29, 0.22, 0.07);
@@ -138,6 +144,17 @@ function jointFeature(f: Joint, w: number, H: number): THREE.BufferGeometry {
   } else {
     g.translate(w, 0, f.along);
   }
+  return g;
+}
+
+/** A thin pointed leaf in the x-y plane, base at the origin, tip at (0, len). */
+function leaf(len: number, wid: number): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.quadraticCurveTo(wid, len * 0.45, 0, len);
+  s.quadraticCurveTo(-wid, len * 0.45, 0, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.06, bevelEnabled: false, curveSegments: 12 });
+  g.translate(0, 0, -0.03);
   return g;
 }
 
@@ -248,6 +265,27 @@ export function partGeometry(def: PartDef): THREE.BufferGeometry {
         tooth.translate(0.5, H + 0.15, 1.1);
       }
       pieces.push(tooth.toNonIndexed());
+      break;
+    }
+    case "leaf-plate": {
+      pieces.push(box(0, 0, 0, w, H, d), ...studsOn(def, H));
+      if (def.id === "32607") {
+        // three leaves fanning out flat, tipped up a little
+        for (let k = 0; k < 3; k++) {
+          const l = leaf(0.9, 0.55);
+          l.rotateX(Math.PI / 2 - 0.3);
+          l.rotateY((k * 2 * Math.PI) / 3);
+          l.translate(0.5, H * 0.6, 0.5);
+          pieces.push(l);
+        }
+      } else {
+        // 5151: tall leaf curving up and out to the front; 3565: broad leaf lying flat out the front
+        const upright = def.id === "5151";
+        const l = upright ? leaf(1.8, 0.9) : leaf(1.6, 1.3);
+        l.rotateX(upright ? Math.PI / 5 : Math.PI / 2);
+        l.translate(w / 2, upright ? H : H / 2, 0.5);
+        pieces.push(l);
+      }
       break;
     }
     case "ball-plate":
