@@ -6,10 +6,13 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { BuildPart } from "@/lib/geometry/model";
+import type { Mat4 } from "@/lib/geometry/pose";
 import { buildModelGroup, pulseNewOutline, modelRadius, type PartStyle } from "@/lib/render/bricks";
 
 type Props = {
   parts: BuildPart[];
+  /** One transform per part to show the posed model (from solvePoses). Omit for the straight model. */
+  transforms?: Mat4[];
   /** How to show each part. Defaults to every part normal. */
   styleOf?: (i: number) => PartStyle | "hidden";
   /** Changes whenever styleOf's answers change (e.g. the step number). */
@@ -45,11 +48,11 @@ function ArrowMeshes() {
 
 type Moving = { obj: THREE.Object3D; base: THREE.Vector3; off: THREE.Vector3 };
 
-function Model({ parts, styleOf, styleKey, dropIn, snaps }: Pick<Props, "parts" | "styleOf" | "styleKey" | "dropIn" | "snaps">) {
+function Model({ parts, transforms, styleOf, styleKey, dropIn, snaps }: Pick<Props, "parts" | "transforms" | "styleOf" | "styleKey" | "dropIn" | "snaps">) {
   const group = useMemo(
-    () => buildModelGroup(parts, styleOf),
+    () => buildModelGroup(parts, styleOf, transforms),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [parts, styleKey],
+    [parts, transforms, styleKey],
   );
   // Parts in the current step drop in from above. Animated through a ref so React state is untouched.
   const drop = useRef<{ start: number; objs: Moving[] }>({ start: 0, objs: [] });
@@ -180,12 +183,12 @@ function Controls({ autoRotate, height }: { autoRotate: boolean; height: number 
   );
 }
 
-export default function BrickViewer({ parts, styleOf, styleKey, dropIn, snaps, autoRotate = true, className, onCanvas }: Props) {
-  const radius = useMemo(() => modelRadius(parts), [parts]);
+export default function BrickViewer({ parts, transforms, styleOf, styleKey, dropIn, snaps, autoRotate = true, className, onCanvas }: Props) {
+  const radius = useMemo(() => modelRadius(parts, transforms), [parts, transforms]);
   const height = useMemo(() => {
-    const g = buildModelGroup(parts);
+    const g = buildModelGroup(parts, undefined, transforms);
     return new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()).y;
-  }, [parts]);
+  }, [parts, transforms]);
 
   return (
     <div className={className} data-testid="brick-viewer">
@@ -201,7 +204,7 @@ export default function BrickViewer({ parts, styleOf, styleKey, dropIn, snaps, a
         <hemisphereLight args={["#ffffff", "#b9c7d6", 1.1]} />
         <directionalLight position={[12, 20, 10]} intensity={1.6} castShadow shadow-mapSize={[2048, 2048]} />
         <directionalLight position={[-10, 8, -6]} intensity={0.5} />
-        <Model parts={parts} styleOf={styleOf} styleKey={styleKey} dropIn={dropIn} snaps={snaps} />
+        <Model parts={parts} transforms={transforms} styleOf={styleOf} styleKey={styleKey} dropIn={dropIn} snaps={snaps} />
         <ContactShadows position={[0, -0.01, 0]} scale={radius * 4} blur={2.2} opacity={0.35} far={radius * 2} />
         <CameraFit radius={radius} />
         <Controls autoRotate={autoRotate} height={height} />

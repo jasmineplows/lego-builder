@@ -1,17 +1,20 @@
 // Runs one real background build through the same tick code the app uses, with an in-memory store,
 // a local loop instead of QStash and emails printed to the console. Costs real API money.
-// Run: ANTHROPIC_API_KEY=... npx tsx scripts/e2e-batch.ts "a dragon" L mine out.json [tests/fixtures/her-usable.tsv]
+// Writes before.json / after.json (the build before and after the look-again round) and their pictures to the output folder.
+// Run: ANTHROPIC_API_KEY=... npx tsx scripts/e2e-batch.ts "a dragon" L mine out/dragon [tests/fixtures/her-usable.tsv]
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { parseInventoryText, usableItems } from "../lib/inventory/parse";
-import { validateBuild } from "../lib/geometry/validate";
+import { validateBuild, validatePoses } from "../lib/geometry/validate";
 import type { Build } from "../lib/geometry/model";
 import { tick, type Job } from "../lib/jobs/tick";
+import { renderViews } from "../lib/render/raster";
 
-const [idea, sizeArg, modeArg, outPath, inventoryPath = "tests/fixtures/her-usable.tsv"] = process.argv.slice(2);
-if (!idea || !["S", "M", "L"].includes(sizeArg) || !["mine", "dream"].includes(modeArg) || !outPath) {
-  console.error('Usage: npx tsx scripts/e2e-batch.ts "<idea>" <S|M|L> <mine|dream> <out.json> [inventory.tsv]');
+const [idea, sizeArg, modeArg, outDir, inventoryPath = "tests/fixtures/her-usable.tsv"] = process.argv.slice(2);
+if (!idea || !["S", "M", "L"].includes(sizeArg) || !["mine", "dream"].includes(modeArg) || !outDir) {
+  console.error('Usage: npx tsx scripts/e2e-batch.ts "<idea>" <S|M|L> <mine|dream> <outDir> [inventory.tsv]');
   process.exit(1);
 }
 const size = sizeArg as Build["size"];
@@ -39,6 +42,7 @@ async function main() {
       batches: client.beta.messages.batches,
       enqueue: async (t) => void pending.push(t),
       sendEmail: async (m) => console.log("email", JSON.stringify({ to: m.to, subject: m.subject, text: m.text })),
+      render: renderViews,
       now: Date.now,
       appUrl: "http://localhost:3000",
     });
@@ -48,14 +52,18 @@ async function main() {
   const build = final.buildId ? builds.get(final.buildId) : undefined;
   console.log("status", final.status, final.message ?? "");
   console.log("elapsed", `${Math.round((Date.now() - startedAt) / 1000)} s`);
-  console.log("fix rounds", final.round ?? 0);
-  if (build) {
-    writeFileSync(outPath, JSON.stringify(build, null, 2));
-    const v = validateBuild(build.parts, { inventory, mode });
-    console.log("pieces", build.parts.length);
-    console.log("validator", JSON.stringify({ ok: v.ok, errors: v.errors.length, mates: v.mates.length, shortfall: v.shortfall.length }));
-    console.log("wrote", outPath);
-  }
+  console.log("rounds", final.round ?? 0, "look-again round", final.lookRound ?? "none");
+  mkdirSync(outDir, { recursive: true });
+  const save = (name: string, b: Pick<Build, "parts" | "poses">) => {
+    writeFileSync(path.join(outDir, `${name}.json`), JSON.stringify(b, null, 2));
+    renderViews(b).forEach((png, i) => writeFileSync(path.join(outDir, `${name}-${["front", "back", "side"][i]}.png`), png));
+    const v = validateBuild(b.parts, { inventory, mode });
+    const poseErrors = v.ok ? validatePoses(b.parts, b.poses ?? [], v).length : 0;
+    console.log(name, JSON.stringify({ pieces: b.parts.length, ok: v.ok, errors: v.errors.length, poses: b.poses?.length ?? 0, poseErrors, mates: v.mates.length, shortfall: v.shortfall.length }));
+  };
+  if (final.fallback) save("before", final.fallback);
+  if (build) save("after", build);
+  console.log("wrote", outDir);
 }
 
 main().catch((e) => {

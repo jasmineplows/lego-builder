@@ -1,7 +1,8 @@
 import { findColor } from "../catalog/colors";
 import { worldBottom, worldCells, worldFeatureCells, worldPorts, worldTopStuds, type PartDef, type WorldPort } from "../catalog/parts";
 import type { InventoryItem } from "../inventory/parse";
-import { GRID_LIMIT, HEIGHT_LIMIT, invKey, partDef, type BuildPart, type ShortfallItem } from "./model";
+import { GRID_LIMIT, HEIGHT_LIMIT, PLATE, invKey, partDef, type BuildPart, type Pose, type ShortfallItem } from "./model";
+import { applyMat4, invertRigid, solvePoses } from "./pose";
 
 export type ValidationResult = {
   ok: boolean;
@@ -267,4 +268,55 @@ export function validateBuild(parts: BuildPart[], opts: ValidateOptions): Valida
   }
 
   return { ok: errors.length === 0, errors, shortfall, links, below, above, mates };
+}
+
+/**
+ * Pose checks for a model that already passed validateBuild: each pose names a snapped bridge joint within its range,
+ * and after posing no part's voxel centre lands inside a part of a differently posed segment (the two parts of each
+ * posed joint are skipped) or below the table. Conservative: overlaps shallower than about half a voxel are not seen.
+ */
+export function validatePoses(parts: BuildPart[], poses: Pose[], v: Pick<ValidationResult, "links" | "mates">): string[] {
+  const { errors, transforms, moving } = solvePoses(parts, poses, v);
+  if (errors.length || poses.length === 0) return errors;
+
+  const segment = parts.map((_, i) => moving.map((m, k) => (m.includes(i) ? k : "")).join(","));
+  const voxels = new Map<string, Map<string, number>>();
+  const centres = parts.map((p, i) => {
+    const def = partDef(p)!;
+    const grid = voxels.get(segment[i]) ?? new Map<string, number>();
+    voxels.set(segment[i], grid);
+    const out: [number, number, number][] = [];
+    for (const [cx, cz] of worldCells(def, p)) for (let dy = 0; dy < def.h; dy++) {
+      grid.set(k3(cx, p.y + dy, cz), i);
+      out.push([cx + 0.5, (p.y + dy + 0.5) * PLATE, cz + 0.5]);
+    }
+    return out;
+  });
+  const posedPair = new Set(poses.map(({ a, b }) => `${Math.min(a, b)}-${Math.max(a, b)}`));
+  const inverse = new Map(parts.map((_, i) => [segment[i], invertRigid(transforms[i])]));
+  const reported = new Set<string>();
+  const out: string[] = [];
+  const inside = (g: number) => g - Math.floor(g) > 0.05 && g - Math.floor(g) < 0.95;
+  parts.forEach((_, i) => {
+    for (const c of centres[i]) {
+      const posed = applyMat4(transforms[i], c);
+      if (posed[1] < 0 && !reported.has(`t${i}`)) {
+        reported.add(`t${i}`);
+        out.push(`After posing, #${i} goes below the table.`);
+      }
+      for (const [seg, inv] of inverse) {
+        if (seg === segment[i]) continue;
+        const [gx, gy, gz] = applyMat4(inv, posed);
+        const y = gy / PLATE;
+        if (!inside(gx) || !inside(y) || !inside(gz)) continue;
+        const j = voxels.get(seg)!.get(k3(Math.floor(gx), Math.floor(y), Math.floor(gz)));
+        if (j === undefined) continue;
+        const key = `${Math.min(i, j)}-${Math.max(i, j)}`;
+        if (posedPair.has(key) || reported.has(key)) continue;
+        reported.add(key);
+        out.push(`After posing, #${Math.max(i, j)} runs into #${Math.min(i, j)}. Bend less or move the parts apart.`);
+      }
+    }
+  });
+  return out;
 }

@@ -2,10 +2,10 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { colorHex, isMetallic, isTrans } from "../catalog/colors";
 import { findPart, splitPartNo, type PartDef, type Rotation } from "../catalog/parts";
-import type { BuildPart } from "../geometry/model";
+import { PLATE, type BuildPart } from "../geometry/model";
+import type { Mat4 } from "../geometry/pose";
 
-// World units: 1 stud pitch = 1. 1 plate = 0.4 (real LEGO: 8 mm and 3.2 mm).
-export const PLATE = 0.4;
+export { PLATE };
 const GAP = 0.012; // tiny gap so neighbouring bricks read as separate pieces
 const STUD_R = 0.3;
 const STUD_H = 0.2;
@@ -386,22 +386,38 @@ export function modelBounds(parts: BuildPart[]): THREE.Box3 {
   return b;
 }
 
+function posedBounds(parts: BuildPart[], transforms: Mat4[]): THREE.Box3 {
+  const b = new THREE.Box3();
+  const m = new THREE.Matrix4();
+  parts.forEach((p, i) => {
+    const one = modelBounds([p]);
+    if (one.isEmpty()) return;
+    m.fromArray(transforms[i]);
+    for (const x of [one.min.x, one.max.x]) for (const y of [one.min.y, one.max.y]) for (const z of [one.min.z, one.max.z]) {
+      b.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(m));
+    }
+  });
+  return b;
+}
+
 /**
  * Builds a group holding the model, centered on the origin with its bottom at y = 0.
  * `styles` decides how each part is shown; parts mapped to "hidden" are skipped.
+ * `transforms` (one per part, from solvePoses) shows the posed model; framing then follows the posed shape.
  */
-export function buildModelGroup(parts: BuildPart[], styleOf: (i: number) => PartStyle | "hidden" = () => "normal"): THREE.Group {
+export function buildModelGroup(parts: BuildPart[], styleOf: (i: number) => PartStyle | "hidden" = () => "normal", transforms?: Mat4[]): THREE.Group {
   const inner = new THREE.Group();
   parts.forEach((p, i) => {
     const style = styleOf(i);
     if (style === "hidden") return;
     const obj = partObject(p, style);
     if (obj) {
+      if (transforms) obj.applyMatrix4(new THREE.Matrix4().fromArray(transforms[i]));
       obj.userData.partIndex = i;
       inner.add(obj);
     }
   });
-  const b = modelBounds(parts);
+  const b = transforms ? posedBounds(parts, transforms) : modelBounds(parts);
   const c = b.getCenter(new THREE.Vector3());
   inner.position.set(-c.x, -b.min.y, -c.z);
   const outer = new THREE.Group();
@@ -409,7 +425,7 @@ export function buildModelGroup(parts: BuildPart[], styleOf: (i: number) => Part
   return outer;
 }
 
-export function modelRadius(parts: BuildPart[]): number {
-  const b = modelBounds(parts);
+export function modelRadius(parts: BuildPart[], transforms?: Mat4[]): number {
+  const b = transforms ? posedBounds(parts, transforms) : modelBounds(parts);
   return Math.max(2, b.getSize(new THREE.Vector3()).length() / 2);
 }

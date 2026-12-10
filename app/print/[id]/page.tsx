@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { snapNotes } from "@/lib/geometry/snapnotes";
+import { poseNotes, snapNotes } from "@/lib/geometry/snapnotes";
+import { solvePoses } from "@/lib/geometry/pose";
 import { validateBuild } from "@/lib/geometry/validate";
 import PartsCallout from "@/components/PartsCallout";
 import type { Build } from "@/lib/geometry/model";
@@ -19,6 +20,12 @@ export default function PrintPage() {
     fetch(`/api/builds/${id}`).then((r) => r.json()).then(setBuild);
   }, [id]);
 
+  const { mates, posed } = useMemo(() => {
+    if (!build) return { mates: [], posed: null };
+    const v = validateBuild(build.parts, { inventory: [], mode: "dream" });
+    return { mates: v.mates, posed: build.poses?.length ? solvePoses(build.parts, build.poses, v) : null };
+  }, [build]);
+
   useEffect(() => {
     if (!build) return;
     const stepOf = new Map<number, number>();
@@ -29,7 +36,7 @@ export default function PrintPage() {
     let timer: ReturnType<typeof setTimeout>;
     const next = () => {
       if (k === -1) {
-        setCover(snapshot(build.parts, { width: 900, height: 600, background: "#ffffff" }));
+        setCover(snapshot(build.parts, { width: 900, height: 600, background: "#ffffff", transforms: posed?.transforms }));
         k = 0;
         timer = setTimeout(next, 0);
         return;
@@ -54,12 +61,7 @@ export default function PrintPage() {
     };
     timer = setTimeout(next, 0);
     return () => clearTimeout(timer);
-  }, [build]);
-
-  const mates = useMemo(
-    () => (build ? validateBuild(build.parts, { inventory: [], mode: "dream" }).mates : []),
-    [build],
-  );
+  }, [build, posed]);
 
   if (!build) return <p className="p-8">Loading…</p>;
   const ready = images.length === build.steps.length;
@@ -100,6 +102,17 @@ export default function PrintPage() {
           </section>
         ))}
       </div>
+
+      {posed && build.poses && (
+        <section className="print-step mt-8 text-center">
+          <h2 className="text-3xl font-black">Now pose it! 🦖</h2>
+          {poseNotes(build.parts, build.poses, posed.moving).map((line, k) => (
+            <p key={k} className="text-lg">🤸 {line}</p>
+          ))}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {cover && <img src={cover} alt={`${build.title}, posed`} className="mx-auto mt-4 w-full max-w-xl" />}
+        </section>
+      )}
     </div>
   );
 }

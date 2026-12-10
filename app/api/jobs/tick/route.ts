@@ -5,6 +5,7 @@ import { enqueueTick } from "@/lib/jobs/queue";
 import { sendEmail } from "@/lib/jobs/email";
 import { appUrlFor } from "@/lib/jobs/app-url";
 import { tick } from "@/lib/jobs/tick";
+import { renderViews } from "@/lib/render/raster";
 
 export const maxDuration = 60;
 
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
         batches: client.beta.messages.batches,
         enqueue: (t) => enqueueTick(t, appUrl),
         sendEmail: (msg) => sendEmail(msg),
+        render: renderViews,
         now: Date.now,
         appUrl,
       },

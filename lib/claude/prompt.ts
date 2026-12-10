@@ -20,6 +20,9 @@ Your output is a precise list of parts with grid positions. Code checks every pa
 - Every part must be connected through stud connections to every other: a single model, nothing floating or separate.
 - Baseplates only go at y=0; nothing attaches beneath them.
 
+# Poses
+Build everything straight on the grid. Then "poses" may bend snapped joint pairs (only if he owns joint pieces, else []): {"a":i,"b":j,"bend":deg,"turn":deg}, whole degrees. The side of the joint with fewer parts swings about it: bend>0 lifts it, turn>0 swings it counter-clockwise seen from above. Only a pair that is the single link between its two sides can bend. Poses add up along a chain (bend each neck segment a little). Posed parts must not run into others or below the table.
+
 # Designing well for a 6-year-old
 - Clearly recognizable: shape, proportions and real-life colors should say "dragon" or "fire truck" at a glance.
 - Sturdy: stagger bricks like a wall, tie layers with plates, no tall towers on one stud.
@@ -42,7 +45,7 @@ Use these ids in "part". A printed inventory piece uses its exact inventory part
 {"part":"3003","color":"Red","x":0,"y":1,"z":2,"rot":0},{"part":"3003","color":"Red","x":2,"y":1,"z":2,"rot":0},
 {"part":"3001","color":"Red","x":0,"y":4,"z":0,"rot":0},{"part":"3001","color":"Red","x":0,"y":4,"z":2,"rot":0},
 {"part":"3039","color":"Blue","x":0,"y":7,"z":0,"rot":0},{"part":"3039","color":"Blue","x":2,"y":7,"z":0,"rot":0},
-{"part":"3039","color":"Blue","x":0,"y":7,"z":2,"rot":180},{"part":"3039","color":"Blue","x":2,"y":7,"z":2,"rot":180}]}
+{"part":"3039","color":"Blue","x":0,"y":7,"z":2,"rot":180},{"part":"3039","color":"Blue","x":2,"y":7,"z":2,"rot":180}],"poses":[]}
 Bricks at y=1 sit on the plate (top 0+1); the 2x4 bricks at y=4 sit on them (1+3) and tie them together; the roof slopes at y=7 sit on those, back pair rot 0, front pair rot 180.`;
 
 /** Inventory grouped per part: "3001: Red 15, Blue 4". Printed parts: "98138pr0048 (name): Black 2". */
@@ -124,7 +127,7 @@ export function jointSection(items: InventoryItem[], idea?: string, size?: Build
   const firm = pairs && (idea === undefined || JOINT_IDEA.test(idea));
   const large = firm && size === "L";
   const template = large
-    ? `\nTemplate: build like the 193-part "Forest Fang Dragon", posed after building. Body core ~30 (stacked bricks with ball bricks and ball plates in its sides as hip, neck and tail attachment points); 4 jointed legs ~10 each (socket plate on the hip ball, upper leg, knee ball+socket, lower leg, claw foot); neck ~20 as 3 segments (socket plate, plates and slope, ball plate for the next socket); head ~30 (slopes, horns, tooth plates, eyes); tail ~35 as 4 segments ending in a curved slope; 2 wings ~25 (socket plate on a back ball, plate spine, leaf pieces). Shape: a bulky body 4-6 studs wide and several plates tall; legs tall enough to lift the body clearly off the ground; a neck that rises up from the body, not flat (hinges or stepped placement, the grid has no tilt); a head with jaw, horns and teeth; large wings spread wide. Build a creature the same way; for a mech: torso core, jointed arms (shoulder, elbow), jointed legs (hip, knee).`
+    ? `\nTemplate: build like the 193-part "Forest Fang Dragon", posed after building. Body core ~30 (stacked bricks with ball bricks and ball plates in its sides as hip, neck and tail attachment points); 4 jointed legs ~10 each (socket plate on the hip ball, upper leg, knee ball+socket, lower leg, claw foot); neck ~20 as 3 segments (socket plate, plates and slope, ball plate for the next socket); head ~30 (slopes, horns, tooth plates, eyes); tail ~35 as 4 segments ending in a curved slope; 2 wings ~25 (socket plate on a back ball, plate spine, leaf pieces). Shape: a bulky body 4-6 studs wide and several plates tall; legs tall enough to lift the body clearly off the ground; a neck that rises up from the body (pose each neck joint up); a tail that curls (pose each segment); a head with jaw, horns and teeth; large wings spread wide (pose them up and out). Build a creature the same way; for a mech: torso core, jointed arms (shoulder, elbow), jointed legs (hip, knee).`
     : "";
   const last = firm
     ? `MUST: use at least ${large ? 10 : 2} snapped joint pairs (ball+socket, clip+bar or hinge), each pair's two halves snapped together as the neck/tail/arm/leg joints. Build each half on its own plates.`
@@ -136,7 +139,7 @@ export function jointSection(items: InventoryItem[], idea?: string, size?: Build
   return `
 
 Joint pieces he owns: ball meets socket, clip meets handle bar, 1-finger meets 2-finger hinge (use a pair only when he owns both halves). Put the two joint points (name@(x,y,z) from the min corner at rot 0, then the side it sticks out; rot turns it) at the same spot; ball/socket and hinges face each other, 1 stud gap, same y. A snap counts as a connection. A joint's space is solid: keep the side it sticks out free.
-${catalogForPrompt(ids, "joint")}${pairs ? `\n${pairs}` : ""}${example}${template}
+${catalogForPrompt(ids, "joint")}${pairs ? `\n${pairs}\nPose ranges: ball+socket bend and turn -60..60; hinge, clip+bar bend -90..90, turn 0.` : ""}${example}${template}
 ${last}`;
 }
 
@@ -176,6 +179,8 @@ ${shown.map((e) => "- " + e).join("\n")}${errors.length > shown.length ? `\n- ..
 Fix every problem and return the complete corrected model (all parts, not just the changed ones). Part numbers like #12 are positions in your parts list, counting from 0. If the design is too hard to make work, simplify it.`;
 }
 
+export const LOOK_AGAIN_MESSAGE = `The checker passed it. Here it is, posed, from the front, the back and the side. Look at it the way a 6-year-old would: does it clearly look like what he asked for? Fix anything that looks off, for example skinny or too-short legs, a flat or stick-like body, wings too small, a head with no eyes, jaw or horns, a neck or tail lying flat (pose it up or curl it). Keep what already works and stay in the same size range. Return the complete model with all parts and poses; if it already looks great, return it unchanged.`;
+
 export const BUILD_SCHEMA = {
   type: "object",
   properties: {
@@ -197,7 +202,16 @@ export const BUILD_SCHEMA = {
         additionalProperties: false,
       },
     },
+    poses: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { a: { type: "integer" }, b: { type: "integer" }, bend: { type: "integer" }, turn: { type: "integer" } },
+        required: ["a", "b", "bend", "turn"],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ["title", "description", "parts"],
+  required: ["title", "description", "parts", "poses"],
   additionalProperties: false,
-} as const;
+};
