@@ -4,7 +4,7 @@ import type { BuildPart } from "../lib/geometry/model";
 import { planSteps } from "../lib/geometry/steps";
 import { validateBuild } from "../lib/geometry/validate";
 import { PLATE, partGeometry } from "../lib/render/bricks";
-import { SYSTEM_PROMPT } from "../lib/claude/prompt";
+import { jointSection } from "../lib/claude/prompt";
 
 // Port positions and joint space come from docs/articulated-parts.md (verified against LDraw).
 const P = (part: string, x: number, y: number, z: number, rot: 0 | 90 | 180 | 270 = 0, color = "Black"): BuildPart => ({ part, color, x, y, z, rot });
@@ -165,7 +165,9 @@ describe("ordinary builds and messages", () => {
   });
 
   it("the prompt explains snapping briefly", () => {
-    expect(SYSTEM_PROMPT).toMatch(/snap/i);
-    expect(SYSTEM_PROMPT).not.toMatch(/not supported yet/);
+    const owned = [{ key: "14417|Red", partNo: "14417", catalogId: "14417", printed: false, name: "", color: "Red", qty: 1, category: "", elementId: "", usable: true }];
+    const section = jointSection(owned);
+    expect(section).toMatch(/snap/i);
+    expect(section).not.toMatch(/not supported yet/);
   });
 });

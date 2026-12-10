@@ -6,6 +6,7 @@ import { SIZE_RANGES, type Build, type BuildDraft, type BuildPart } from "../geo
 import { validateBuild, type ValidationResult } from "../geometry/validate";
 import { planSteps } from "../geometry/steps";
 import { BUILD_SCHEMA, SYSTEM_PROMPT, repairMessage, requestMessage } from "./prompt";
+import { attemptLog } from "./log";
 
 const MODEL = "claude-opus-5-5";
 const MAX_ATTEMPTS = 4; // first design + up to 3 fix rounds
@@ -47,8 +48,14 @@ export async function designBuild(opts: {
   ];
 
   let lastErrors: string[] = [];
+  const designStartedAt = Date.now();
+  const doneLog = (attempts: number, partCount: number, ok: boolean) =>
+    console.log("design-done", JSON.stringify({ ms: Date.now() - designStartedAt, attempts, parts: partCount, ok }));
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     opts.progress(attempt === 1 ? "Thinking up a design…" : "Fixing a few wobbly bricks…");
+    const startedAt = Date.now();
+    let firstTokenAt = 0;
+    let thinkingSeen = 0;
 
     const stream = client.beta.messages.stream({
       model: MODEL,
@@ -62,10 +69,17 @@ export async function designBuild(opts: {
       messages,
     });
 
+    // Timing log only: when the first thinking/text delta arrives, and how much thinking streamed.
+    stream.on("thinking", (delta) => {
+      if (!firstTokenAt) firstTokenAt = Date.now();
+      thinkingSeen += delta.length;
+    });
+
     // Friendly live progress: count parts as they stream in.
     let text = "";
     let lastCount = 0;
     stream.on("text", (delta) => {
+      if (!firstTokenAt) firstTokenAt = Date.now();
       text += delta;
       const count = (text.match(/"part"\s*:/g) ?? []).length;
       if (count >= lastCount + 5) {
@@ -75,6 +89,22 @@ export async function designBuild(opts: {
     });
 
     const message = await stream.finalMessage();
+    // Logging only: lengths and counts, never text. Thinking length falls back to the final blocks if no deltas were seen.
+    const thinkingChars =
+      thinkingSeen ||
+      message.content.reduce((n, b) => n + (b.type === "thinking" ? b.thinking.length : 0), 0);
+    const textChars = message.content.reduce((n, b) => n + (b.type === "text" ? b.text.length : 0), 0);
+    const logAttempt = (partCount: number, errorCount: number) =>
+      console.log(
+        "design-attempt",
+        JSON.stringify(
+          attemptLog({
+            attempt, startedAt, now: Date.now(), usage: message.usage, stopReason: message.stop_reason,
+            partCount, errorCount, thinkingChars, textChars, firstTokenMs: firstTokenAt ? firstTokenAt - startedAt : 0,
+          }),
+        ),
+      );
+    if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") logAttempt(0, 0);
     if (message.stop_reason === "refusal") {
       throw new DesignError("Claude declined the request", "Hmm, I can't build that one. Let's try a different idea!");
     }
@@ -91,6 +121,7 @@ export async function designBuild(opts: {
       draft = DraftSchema.parse(JSON.parse(out)) as BuildDraft;
     } catch (e) {
       lastErrors = [`Your reply was not valid build JSON: ${(e as Error).message.slice(0, 300)}`];
+      logAttempt(0, 1);
       messages.push({ role: "assistant", content: message.content }, { role: "user", content: repairMessage(lastErrors, attempt, MAX_ATTEMPTS) });
       continue;
     }
@@ -101,7 +132,9 @@ export async function designBuild(opts: {
     const tooFew = parts.length < Math.floor(range.min * 0.6) ? [`The model has only ${parts.length} parts; aim for ${range.min} to ${range.max}.`] : [];
     const errors = [...v.errors, ...(v.ok ? tooFew : [])];
 
+    logAttempt(parts.length, errors.length);
     if (errors.length === 0) {
+      doneLog(attempt, parts.length, true);
       opts.progress("Writing the building steps…");
       const steps = planSteps(parts, v, range.perStep);
       return {
@@ -120,6 +153,7 @@ export async function designBuild(opts: {
     messages.push({ role: "assistant", content: message.content }, { role: "user", content: repairMessage(errors, attempt, MAX_ATTEMPTS) });
   }
 
+  doneLog(MAX_ATTEMPTS, 0, false);
   throw new DesignError(
     `Design still had problems after ${MAX_ATTEMPTS} tries: ${lastErrors.slice(0, 5).join(" | ")}`,
     "That one was too tricky to make exactly right. Try a smaller size or a different idea!",

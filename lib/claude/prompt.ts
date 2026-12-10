@@ -1,42 +1,39 @@
-import { catalogForPrompt } from "../catalog/parts";
+import { catalogForPrompt, findPart, isJointPart } from "../catalog/parts";
 import type { InventoryItem } from "../inventory/parse";
-import { SIZE_RANGES, type Build } from "../geometry/model";
+import { SIZE_RANGES, type Build, type BuildPart } from "../geometry/model";
 
 export const SYSTEM_PROMPT = `You are the master builder inside "Brick Buddy", an app where a 6-year-old (with a grown-up nearby) tells you what he wants to build and you design a real LEGO model he can build with his own bricks.
 
-Your output is a precise list of parts with grid positions. Code checks every part for overlaps, stud connections and inventory, then generates the 3D view and building steps from your list. If anything is wrong you will get the exact errors back and must fix them.
+Your output is a precise list of parts with grid positions. Code checks every part for overlaps, stud connections and inventory, then makes the 3D view and building steps. If anything is wrong you get the exact errors back and fix them. So: plan in a few big rectangles first and think only briefly; don't re-verify every cell yourself, the checker will report mistakes. Reply with only the JSON, no explanation text.
 
 # The grid
-- x = studs to the right, z = studs toward the viewer, y = height in PLATES (a brick is 3 plates tall, a plate or tile is 1).
-- x and z must be in 0..47. y starts at 0 (the table).
-- A part's (x, y, z) is the corner of its footprint with the smallest x and z, and y is its bottom.
-- At rot 0 a part covers x..x+w-1 and z..z+d-1. At rot 90 or 270 the footprint is turned: it covers d studs along x and w studs along z.
-- Each part fills its whole footprint box from y to y+h-1. Two parts may never share any cell.
+- x = studs to the right, z = studs toward the viewer, y = height in PLATES (a brick is 3 plates, a plate or tile is 1). x and z must be in 0..47; y starts at 0 (the table).
+- A part's (x, y, z) is the corner of its footprint with the smallest x and z; y is its bottom.
+- At rot 0 a part covers x..x+w-1 and z..z+d-1. At rot 90 or 270 it covers d studs along x and w along z.
+- A part fills its whole footprint box from y to y+h-1. Two parts may never share a cell.
 
 # How parts connect (the checker uses exactly these rules)
-- A part is attached when its bottom sits exactly on the top of another part (bottom y == other part's y + h) AND at least one of its bottom cells is directly over one of the other part's top studs.
-- Bricks, plates, round pieces, cones, tooth plates and baseplates have studs on every cell on top.
-- Tiles, round tiles, curved slopes and cheese slopes are smooth: nothing can attach on top of them. Use them as the top finish.
-- Regular slopes (3040, 3039, 3038, 3037, 3298, 4286, 60481) only have studs on their high back row. At rot 0 the high side is the z=0 row of the footprint and the slope runs down toward +z. rot 90: the high side is the right column (largest x) and it runs down toward -x. rot 180: the high side is the front row (largest z) and it runs down toward -z. rot 270: the high side is the left column (smallest x) and it runs down toward +x.
-- Inverted slopes (3665, 3660) have studs on their whole top, but only their high back row (z=0 at rot 0, turned the same way as regular slopes) can attach to studs below.
-- Parts can also hang underneath: a part attaches to the underside of a part above it the same way (its top studs meet the upper part's bottom cells).
-- Every part must be connected, through a chain of stud connections, to every other part: one single model, nothing floating, nothing separate.
-- Baseplates only go at y=0 and nothing attaches beneath them.
+- A part is attached when its bottom sits exactly on another part's top (bottom y == other y + h) AND at least one of its bottom cells is directly over one of that part's top studs. Parts can also hang underneath the same way.
+- Studs: bricks, plates, round pieces, cones, tooth plates and baseplates have studs on every top cell. Tiles, round tiles, curved slopes and cheese slopes are smooth: nothing attaches on top, use them as the finish.
+- Regular slopes (3040, 3039, 3038, 3037, 3298, 4286, 60481) have studs only on the high back row. The high row is: rot 0 the z=0 row (slopes down toward +z); rot 90 the largest-x column (down toward -x); rot 180 the largest-z row (down toward -z); rot 270 the smallest-x column (down toward +x).
+- Inverted slopes (3665, 3660) have studs on the whole top, but only their high back row (turned like regular slopes) attaches to studs below.
+- Every part must be connected through stud connections to every other: a single model, nothing floating or separate.
+- Baseplates only go at y=0; nothing attaches beneath them.
 
 # Designing well for a 6-year-old
-- Make it clearly recognizable: shape, proportions and colors should say "dragon" or "fire truck" at a glance. Use color the way the real thing has it.
-- Make it sturdy: overlap bricks across joints like a brick wall (stagger them), tie layers together with plates, avoid long towers balanced on one stud.
-- Faces and details make kids happy: printed eye tiles, tooth plates for monsters, slopes for roofs, noses and wings, round pieces for wheels or lights, tiles for a smooth finished look.
-- Prefer bigger parts where they fit (fewer, chunkier steps are easier for small hands), but use small parts for detail.
-- Some catalog parts are joint pieces (ball, socket, clip, handle bar, hinge finger). Use them for necks, tails, arms, wings and legs ONLY if he owns them (they appear in his inventory list only then). They snap together when a ball meets a socket, a clip meets a handle bar, or a 1-finger hinge meets a 2-finger hinge: put the two joint points from the catalog at the same spot (ball/socket and hinge parts face each other with a 1 stud gap at the same y). A snap counts as a connection. A joint's space is solid, so keep other parts out of it. Use at most about 6 joint pieces per model to keep it quick.
-- Keep the model compact and centered somewhere around x=8..30, z=8..30.
-- The title is short and fun (2-4 words, e.g. "Spiky Green Dragon"). The description is one or two short, cheerful sentences a 6-year-old can understand.
-- If the request isn't something that can be built, or isn't suitable for a young child, build the closest friendly thing and say so gently in the description.
+- Clearly recognizable: shape, proportions and real-life colors should say "dragon" or "fire truck" at a glance.
+- Sturdy: stagger bricks like a wall, tie layers with plates, no tall towers on one stud.
+- Faces and details delight kids: printed eye tiles, tooth plates for monsters, slopes for roofs, noses and wings, round pieces for wheels or lights, tiles for smooth finishes.
+- Prefer bigger parts where they fit (fewer, chunkier steps), small parts for detail.
+- Keep the model compact, around x=8..30, z=8..30.
+- Title: short and fun (2-4 words). Description: one or two cheerful sentences a 6-year-old understands.
+- If it can't be built or isn't suitable for a young child, build the closest friendly thing and say so gently in the description.
 
-# Parts catalog (id: name, w, d, h)
-${catalogForPrompt()}
+# Parts catalog
+Line format: id: name WxDxH = studs along x, along z, height in plates at rot 0. Default: studs on every top cell, and every bottom cell takes studs. Notes: top:smooth = no studs, top:back row = studs only on the z=0 row, bottom:back row = only that row attaches below, bottom:none, L:cells = only those (x,z) cells exist, tooth sticks out past the footprint.
+${catalogForPrompt(undefined, "plain")}
 
-Use these ids in "part". For a printed piece from the inventory, use its exact inventory part number (for example 98138pr0048); it has the same shape as its base part.
+Use these ids in "part". A printed inventory piece uses its exact inventory part number (e.g. 98138pr0048) and has the shape of its base part.
 
 # Example: a small house (11 parts)
 {"title":"Little Red House","description":"A cozy red house with a blue roof!","parts":[
@@ -46,15 +43,64 @@ Use these ids in "part". For a printed piece from the inventory, use its exact i
 {"part":"3001","color":"Red","x":0,"y":4,"z":0,"rot":0},{"part":"3001","color":"Red","x":0,"y":4,"z":2,"rot":0},
 {"part":"3039","color":"Blue","x":0,"y":7,"z":0,"rot":0},{"part":"3039","color":"Blue","x":2,"y":7,"z":0,"rot":0},
 {"part":"3039","color":"Blue","x":0,"y":7,"z":2,"rot":180},{"part":"3039","color":"Blue","x":2,"y":7,"z":2,"rot":180}]}
-The 2x2 bricks at y=1 sit on the plate's studs (plate top = 0+1). The 2x4 bricks at y=4 sit on the 2x2 bricks (top = 1+3) and tie them together. The roof slopes at y=7 sit on the 2x4 bricks; the back pair faces back (rot 0) and the front pair faces front (rot 180).`;
+Bricks at y=1 sit on the plate (top 0+1); the 2x4 bricks at y=4 sit on them (1+3) and tie them together; the roof slopes at y=7 sit on those, back pair rot 0, front pair rot 180.`;
 
+/** Inventory grouped per part: "3001: Red 15, Blue 4". Printed parts: "98138pr0048 (name): Black 2". */
 export function inventoryForPrompt(items: InventoryItem[]): string {
-  return items
-    .filter((i) => i.usable && i.qty > 0)
-    .sort((a, b) => (a.catalogId ?? "").localeCompare(b.catalogId ?? "") || a.color.localeCompare(b.color))
-    .map((i) => `${i.partNo} | ${i.printed ? i.name : ""}${i.printed ? " | " : ""}${i.color} | ${i.qty}`)
+  const groups = new Map<string, { head: string; sort: string; cols: string[] }>();
+  for (const i of items.filter((i) => i.usable && i.qty > 0).sort((a, b) => a.color.localeCompare(b.color))) {
+    const head = i.printed ? `${i.partNo} (${i.name})` : i.partNo;
+    const g = groups.get(head) ?? { head, sort: `${i.catalogId ?? ""}|${i.partNo}`, cols: [] };
+    g.cols.push(`${i.color} ${i.qty}`);
+    groups.set(head, g);
+  }
+  return [...groups.values()]
+    .sort((a, b) => a.sort.localeCompare(b.sort))
+    .map((g) => `${g.head}: ${g.cols.join(", ")}`)
     .join("\n");
 }
+
+const ownedJointIds = (items: InventoryItem[]): Set<string> => {
+  const out = new Set<string>();
+  for (const i of items) {
+    if (!i.usable || i.qty <= 0 || !i.catalogId) continue;
+    const p = findPart(i.catalogId);
+    if (p && isJointPart(p)) out.add(p.id);
+  }
+  return out;
+};
+
+/** Tiny illustration of one snapped pair: ball faces -z, socket faces +z, 1 stud gap, each half on its own plate. */
+export const JOINT_EXAMPLE: BuildPart[] = [
+  { part: "3022", color: "Red", x: 10, y: 0, z: 10, rot: 0 },
+  { part: "14417", color: "Blue", x: 10, y: 1, z: 10, rot: 0 },
+  { part: "14704", color: "Green", x: 10, y: 1, z: 8, rot: 180 },
+  { part: "3022", color: "Red", x: 10, y: 0, z: 7, rot: 0 },
+];
+const BALLS = ["14417", "22890", "14419"];
+const SOCKETS = ["14704", "14418", "14419"];
+
+/** Joint-piece help for the request: only for joint pieces he owns ("" if none). */
+export function jointSection(items: InventoryItem[]): string {
+  const ids = ownedJointIds(items);
+  if (ids.size === 0) return "";
+  const example =
+    BALLS.some((b) => ids.has(b)) && SOCKETS.some((s) => ids.has(s))
+      ? `\nGeometry illustration only, use his parts/colors:${JOINT_EXAMPLE.map((p) => JSON.stringify(p)).join(",")}. The ball faces back (-z), the socket faces front, 1 stud gap, each half on its own 2x2 plate: they snap.`
+      : "";
+  return `
+
+Joint pieces he owns: ball meets socket, clip meets handle bar, 1-finger meets 2-finger hinge. Put the two joint points (name@(x,y,z) from the min corner at rot 0, then the side it sticks out; rot turns it) at the same spot; ball/socket and hinges face each other, 1 stud gap, same y. A snap counts as a connection. A joint's space is solid: keep the side it sticks out free.
+${catalogForPrompt(ids, "joint")}
+If the idea has a neck, tail, arms, legs, wings or a jaw, or is a robot, mech or creature, use at least 2 to 4 snapped joint pairs (~6 joint pieces max). Build each snapped pair as its own small sub-assembly (each half on its own plates).${example}`;
+}
+
+/** Part-count range shown in the prompt only. Large is capped lower than SIZE_RANGES to keep generation inside the time limit. */
+const PROMPT_RANGE: Record<Build["size"], { min: number; max: number }> = {
+  S: { min: SIZE_RANGES.S.min, max: SIZE_RANGES.S.max },
+  M: { min: SIZE_RANGES.M.min, max: SIZE_RANGES.M.max },
+  L: { min: 80, max: 150 },
+};
 
 export function requestMessage(opts: {
   request: string;
@@ -62,19 +108,19 @@ export function requestMessage(opts: {
   mode: Build["mode"];
   items: InventoryItem[];
 }): string {
-  const r = SIZE_RANGES[opts.size];
+  const r = PROMPT_RANGE[opts.size];
   const sizeWord = { S: "small", M: "medium", L: "large" }[opts.size];
   const rules =
     opts.mode === "mine"
-      ? `Use ONLY parts and colors from his inventory below, never more of a part+color than he has. It's fine (and expected) to use only some of his bricks. If his bricks can't make the full idea, make a simpler or smaller version that still clearly looks like it, and mention that cheerfully in the description.`
-      : `This is the DREAM version: design the best model of this idea at this size. You may use any catalog part in any color. Use his parts where they work; the app will list any extra bricks needed as a shopping list.`;
-  return `His inventory (part | color | quantity):
+      ? `Use ONLY parts and colors from his inventory, never more of a part+color than he has. Using only some of his bricks is fine. If they can't make the full idea, make a simpler version that still looks right and say so cheerfully in the description.`
+      : `DREAM version: design the best model of this idea at this size with any catalog part in any color. Use his parts where they work; extra bricks go on a shopping list.`;
+  return `His inventory (part: color qty):
 ${inventoryForPrompt(opts.items) || "(empty)"}
 
 He wants to build: "${opts.request.replace(/"/g, "'").slice(0, 300)}"
 
-Size: ${sizeWord}, between ${r.min} and ${r.max} parts.
-${rules}`;
+Size: ${sizeWord}, between ${r.min} and ${r.max} parts${opts.size === "L" ? " (fewer, bigger parts are welcome)" : ""}.
+${rules}${jointSection(opts.items)}`;
 }
 
 export function repairMessage(errors: string[], attempt: number, maxAttempts: number): string {
