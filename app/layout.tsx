@@ -15,7 +15,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className="h-full antialiased">
       <body className="min-h-full flex flex-col">
         <NavBar />
-        <main className="flex-1 w-full max-w-5xl mx-auto px-4 pb-10">{children}</main>
+        <main className="flex-1 w-full max-w-5xl mx-auto px-4 pb-28">{children}</main>
         <FeedbackButton />
       </body>
     </html>
