@@ -6,7 +6,8 @@ import { SIZE_RANGES, type Build, type BuildDraft, type BuildPart } from "../geo
 import { validateBuild, type ValidationResult } from "../geometry/validate";
 import { planSteps } from "../geometry/steps";
 import { BUILD_SCHEMA, SYSTEM_PROMPT, repairMessage, requestMessage } from "./prompt";
-import { attemptLog } from "./log";
+import { attemptLog, attemptStartLog, heartbeatLog } from "./log";
+import { designEffort } from "./effort";
 
 const MODEL = "claude-opus-5-5";
 const MAX_ATTEMPTS = 4; // first design + up to 3 fix rounds
@@ -57,38 +58,63 @@ export async function designBuild(opts: {
     let firstTokenAt = 0;
     let thinkingSeen = 0;
 
+    const effort = designEffort(opts.size, attempt);
+    const reqContent = messages[messages.length - 1].content;
+    const requestChars = typeof reqContent === "string" ? reqContent.length : JSON.stringify(reqContent).length;
+    console.log("design-start", JSON.stringify(attemptStartLog({ attempt, size: opts.size, effort, requestChars, systemChars: SYSTEM_PROMPT.length })));
+
     const stream = client.beta.messages.stream({
       model: MODEL,
       max_tokens: 64000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       thinking: { type: "adaptive" },
-      output_config: { effort: "high", format: { type: "json_schema", schema: BUILD_SCHEMA } },
+      output_config: { effort: designEffort(opts.size, attempt), format: { type: "json_schema", schema: BUILD_SCHEMA } },
       cache_control: { type: "ephemeral" },
       system: SYSTEM_PROMPT,
       messages,
     });
 
     // Timing log only: when the first thinking/text delta arrives, and how much thinking streamed.
+    const markFirst = () => {
+      if (firstTokenAt) return;
+      firstTokenAt = Date.now();
+      console.log("design-first-token", JSON.stringify({ attempt, ms: firstTokenAt - startedAt }));
+    };
     stream.on("thinking", (delta) => {
-      if (!firstTokenAt) firstTokenAt = Date.now();
+      markFirst();
       thinkingSeen += delta.length;
     });
 
     // Friendly live progress: count parts as they stream in.
     let text = "";
     let lastCount = 0;
+    let partsSoFar = 0;
     stream.on("text", (delta) => {
-      if (!firstTokenAt) firstTokenAt = Date.now();
+      markFirst();
       text += delta;
       const count = (text.match(/"part"\s*:/g) ?? []).length;
+      partsSoFar = count;
       if (count >= lastCount + 5) {
         lastCount = count;
         opts.progress(`Placing brick ${count}…`);
       }
     });
 
-    const message = await stream.finalMessage();
+    const heartbeat = setInterval(
+      () =>
+        console.log(
+          "design-progress",
+          JSON.stringify(heartbeatLog({ attempt, startedAt, now: Date.now(), gotFirstDelta: firstTokenAt > 0, textChars: text.length, parts: partsSoFar })),
+        ),
+      15000,
+    );
+    let message;
+    try {
+      message = await stream.finalMessage();
+    } finally {
+      clearInterval(heartbeat);
+    }
     // Logging only: lengths and counts, never text. Thinking length falls back to the final blocks if no deltas were seen.
     const thinkingChars =
       thinkingSeen ||

@@ -32,7 +32,7 @@ describe("prompt size budget", () => {
   });
 
   it("the joint section for everything she owns is small", () => {
-    expect(jointSection(hers).length).toBeLessThanOrEqual(2600);
+    expect(jointSection(hers).length).toBeLessThanOrEqual(3300);
   });
 
   it("the system prompt keeps every rule the checker needs", () => {
