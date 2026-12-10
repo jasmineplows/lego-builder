@@ -17,6 +17,10 @@ describe("Large builds use the Forest Fang Dragon as their template", () => {
     for (const idea of [dragon, mech, "a big fire station"]) expect(ask(idea, "L")).toMatch(/between 150 and 200 parts/);
   });
 
+  it("Large does not invite fewer parts (a live run came back with 53)", () => {
+    for (const idea of [dragon, mech, "a big fire station"]) expect(ask(idea, "L")).not.toMatch(/fewer/i);
+  });
+
   it("Small and Medium ranges are unchanged", () => {
     expect(ask(dragon, "S")).toMatch(/between 12 and 35 parts/);
     expect(ask(dragon, "M")).toMatch(/between 30 and 90 parts/);

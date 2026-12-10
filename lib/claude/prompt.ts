@@ -164,7 +164,7 @@ ${inventoryForPrompt(opts.items) || "(empty)"}
 
 He wants to build: "${opts.request.replace(/"/g, "'").slice(0, 300)}"
 
-Size: ${sizeWord}, between ${r.min} and ${r.max} parts${opts.size === "L" ? " (fewer, bigger parts are welcome)" : ""}.
+Size: ${sizeWord}, between ${r.min} and ${r.max} parts${opts.size === "L" ? " (a big detailed model near the top of the range, about 190 parts)" : ""}.
 ${rules}${jointSection(opts.items, opts.request, opts.size)}`;
 }
 
