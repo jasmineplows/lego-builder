@@ -7,8 +7,8 @@ type UsageLike = {
 };
 
 /** Logged when each design batch is submitted: numbers and short labels only. */
-export function attemptStartLog(a: { attempt: number; size: string; effort: string; requestChars: number; systemChars: number; lookAgain: boolean }) {
-  return { attempt: a.attempt, size: a.size, effort: a.effort, requestChars: a.requestChars, systemChars: a.systemChars, lookAgain: a.lookAgain ? 1 : 0 };
+export function attemptStartLog(a: { attempt: number; size: string; model?: string; effort: string; requestChars: number; systemChars: number; lookAgain: boolean }) {
+  return { attempt: a.attempt, size: a.size, model: a.model, effort: a.effort, requestChars: a.requestChars, systemChars: a.systemChars, lookAgain: a.lookAgain ? 1 : 0 };
 }
 
 export function attemptLog(a: {

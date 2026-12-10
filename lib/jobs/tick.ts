@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { InventoryItem } from "../inventory/parse";
 import type { Build } from "../geometry/model";
 import { KID_MESSAGES, MAX_ATTEMPTS, checkReply, designParams } from "../claude/design";
-import { LOOK_AGAIN_MESSAGE, SYSTEM_PROMPT, repairMessage, requestMessage } from "../claude/prompt";
+import { SYSTEM_PROMPT, lookAgainMessage, repairMessage, requestMessage } from "../claude/prompt";
 import { attemptLog, attemptStartLog } from "../claude/log";
 import type { EmailMessage } from "./email";
 
@@ -76,8 +76,9 @@ export async function tick({ id, seq }: { id: string; seq: number }, deps: TickD
     if (typeof last === "string") requestChars = last.length;
     else for (const b of last) if (b.type === "text") requestChars += b.text.length;
     const lookAgain = (next.fallback ?? fallback) !== undefined;
-    console.log("design-start", JSON.stringify(attemptStartLog({ attempt: r + 1, size: job.size, effort: "high", requestChars, systemChars: SYSTEM_PROMPT.length, lookAgain })));
-    const batch = await deps.batches.create({ requests: [{ custom_id: id, params: designParams(msgs) }] });
+    const params = designParams(msgs, job.size);
+    console.log("design-start", JSON.stringify(attemptStartLog({ attempt: r + 1, size: job.size, model: params.model, effort: "high", requestChars, systemChars: SYSTEM_PROMPT.length, lookAgain })));
+    const batch = await deps.batches.create({ requests: [{ custom_id: id, params }] });
     await advance({ status: "running", batchId: batch.id, submittedAt: now, round: r, messages: msgs, ...next });
   };
 
@@ -176,7 +177,7 @@ export async function tick({ id, seq }: { id: string; seq: number }, deps: TickD
     role: "user",
     content: [
       ...pngs.map((p) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: p.toString("base64") } })),
-      { type: "text", text: LOOK_AGAIN_MESSAGE },
+      { type: "text", text: lookAgainMessage({ request: job.request, size: job.size, items: job.inventory }) },
     ],
   };
   return submit([...messages, reply, look], round + 1, { fallback: checked.build, lookRound: round + 1 });

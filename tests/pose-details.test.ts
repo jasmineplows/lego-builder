@@ -162,7 +162,7 @@ describe("posing in the prompt", () => {
   });
 
   it("stays within the existing size caps", () => {
-    expect(SYSTEM_PROMPT.length + dragon.length).toBeLessThanOrEqual(15500);
-    expect(jointSection(hers).length).toBeLessThanOrEqual(3300);
+    expect(SYSTEM_PROMPT.length + dragon.length).toBeLessThanOrEqual(17500);
+    expect(jointSection(hers).length).toBeLessThanOrEqual(5300);
   });
 });

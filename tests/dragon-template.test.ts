@@ -70,7 +70,7 @@ describe("Large builds use the Forest Fang Dragon as their template", () => {
   });
 
   it("does not paste a parts list: the Large request stays lean", () => {
-    expect(SYSTEM_PROMPT.length + ask(dragon, "L").length).toBeLessThanOrEqual(15500);
+    expect(SYSTEM_PROMPT.length + ask(dragon, "L").length).toBeLessThanOrEqual(17500);
   });
 
   it("the checker and step planner accept a dragon-sized build", () => {

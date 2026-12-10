@@ -17,7 +17,7 @@ const only = (ids: string[]) => [...withoutJoints, ...hers.filter((i) => ids.inc
 
 describe("prompt size budget", () => {
   it("her fixture really has joint pieces and many other parts", () => {
-    expect(hers.length).toBe(180);
+    expect(hers.length).toBe(183);
     expect(hers.filter(isJointItem).length).toBeGreaterThan(20);
   });
 

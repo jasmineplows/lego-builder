@@ -14,7 +14,7 @@ Your output is a precise list of parts with grid positions. Code checks every pa
 
 # How parts connect (the checker uses exactly these rules)
 - A part is attached when its bottom sits exactly on another part's top (bottom y == other y + h) AND at least one of its bottom cells is directly over one of that part's top studs. Parts can also hang underneath the same way.
-- Studs: bricks, plates, round pieces, cones, tooth plates and baseplates have studs on every top cell. Tiles, round tiles, curved slopes and cheese slopes are smooth: nothing attaches on top, use them as the finish.
+- Studs: bricks, plates, round pieces, cones, tooth plates, leaf plates and baseplates have studs on every top cell. Tiles, round tiles, curved slopes and cheese slopes are smooth: nothing attaches on top, use them as the finish.
 - Regular slopes (3040, 3039, 3038, 3037, 3298, 4286, 60481) have studs only on the high back row. The high row is: rot 0 the z=0 row (slopes down toward +z); rot 90 the largest-x column (down toward -x); rot 180 the largest-z row (down toward -z); rot 270 the smallest-x column (down toward +x).
 - Inverted slopes (3665, 3660) have studs on the whole top, but only their high back row (turned like regular slopes) attaches to studs below.
 - Every part must be connected through stud connections to every other: a single model, nothing floating or separate.
@@ -33,7 +33,7 @@ Build everything straight on the grid. Then "poses" may bend snapped joint pairs
 - If it can't be built or isn't suitable for a young child, build the closest friendly thing and say so gently in the description.
 
 # Parts catalog
-Line format: id: name WxDxH = studs along x, along z, height in plates at rot 0. Default: studs on every top cell, and every bottom cell takes studs. Notes: top:smooth = no studs, top:back row = studs only on the z=0 row, bottom:back row = only that row attaches below, bottom:none, L:cells = only those (x,z) cells exist, tooth sticks out past the footprint.
+Line format: id: name WxDxH = studs along x, along z, height in plates at rot 0. Default: studs on every top cell, and every bottom cell takes studs. Notes: top:smooth = no studs, top:back row = studs only on the z=0 row, bottom:back row = only that row attaches below, bottom:none, L:cells = only those (x,z) cells exist, tooth/leaf sticks out past the footprint.
 ${catalogForPrompt(undefined, "plain")}
 
 Use these ids in "part". A printed inventory piece uses its exact inventory part number (e.g. 98138pr0048) and has the shape of its base part.
@@ -87,6 +87,7 @@ const CLIPS = ["11476", "60470b", "63868", "61252", "60897", "44861", "79987"];
 const BARS = ["48336", "2540", "60478"];
 const HINGE_A = ["44567b"];
 const HINGE_B = ["50340"];
+const LEAVES = ["5151", "3565", "32607"];
 const JOINT_IDEA = /neck|tail|arm|leg|wing|jaw|mech|robot|dragon|dinosaur|creature|monster|crane|claw|snake|octopus|spider|bendy|move|wiggl/i;
 
 /** Owned joint pieces with their colors, e.g. "14417 (Dark Bluish Gray) or 22890 (Black)". */
@@ -119,15 +120,20 @@ function pairsLine(items: InventoryItem[]): string {
   return parts.length ? `Pairs he can snap: ${parts.join("; ")}` : "";
 }
 
+/** A Large build of a jointed idea (creature, mech...) with snappable pairs: gets the Forest Fang Dragon template. */
+const usesLargeTemplate = (items: InventoryItem[], idea: string | undefined, size: Build["size"] | undefined): boolean =>
+  size === "L" && pairsLine(items) !== "" && (idea === undefined || JOINT_IDEA.test(idea));
+
 /** Joint-piece help for the request: only for joint pieces he owns ("" if none). `idea` picks the firm or soft last line. */
 export function jointSection(items: InventoryItem[], idea?: string, size?: Build["size"]): string {
   const ids = ownedJointIds(items);
   if (ids.size === 0) return "";
   const pairs = pairsLine(items);
   const firm = pairs && (idea === undefined || JOINT_IDEA.test(idea));
-  const large = firm && size === "L";
+  const large = usesLargeTemplate(items, idea, size);
+  const leaves = ownedWithColors(items, LEAVES);
   const template = large
-    ? `\nTemplate: build like the 193-part "Forest Fang Dragon", posed after building. Body core ~30 (stacked bricks with ball bricks and ball plates in its sides as hip, neck and tail attachment points); 4 jointed legs ~10 each (socket plate on the hip ball, upper leg, knee ball+socket, lower leg, claw foot); neck ~20 as 3 segments (socket plate, plates and slope, ball plate for the next socket); head ~30 (slopes, horns, tooth plates, eyes); tail ~35 as 4 segments ending in a curved slope; 2 wings ~25 (socket plate on a back ball, plate spine, leaf pieces). Shape: a bulky body 4-6 studs wide and several plates tall; legs tall enough to lift the body clearly off the ground; a neck that rises up from the body (pose each neck joint up); a tail that curls (pose each segment); a head with jaw, horns and teeth; large wings spread wide (pose them up and out). Build a creature the same way; for a mech: torso core, jointed arms (shoulder, elbow), jointed legs (hip, knee).`
+    ? `\nTemplate: build like the 193-part "Forest Fang Dragon", posed after building. Body core ~30: body 4-6 studs wide, bricks and plates (not one solid slab), ball bricks and ball plates in its sides as hip, neck and tail points, a spine ridge of cheese slopes or tooth plates along the back. 4 tall legs ~10 each: hip socket plate, thigh of 2+ stacked bricks, knee ball+socket, shin, clawed foot (plates with tooth plates or cheese slopes as claws); legs lift the body high off the ground, its bottom at least 9 plates off the ground. Neck ~20 and tail ~30: slender, many small segments 1-2 studs wide (plates and small slopes on a socket plate, ball plate for the next), no chunky slabs; a neck that rises up from the body (pose each neck joint up); a tail that curls (pose each segment) ending in a curved slope. Head ~25: jaw, horns and teeth (tooth plates), eyes. 2 wings ~20 each: socket plate on a back ball, a plate spine with ${leaves ? `leaf plates ${leaves}` : "layered angled plates"} as fronds, not a flat panel; large wings spread wide (pose them up and out). Palette: 2-3 colours, dark purple main, tan underside, dark green accents if he has enough; grey only for joints. Build a creature the same way; for a mech: torso core, jointed arms (shoulder, elbow), jointed legs (hip, knee).`
     : "";
   const last = firm
     ? `MUST: use at least ${large ? 10 : 2} snapped joint pairs (ball+socket, clip+bar or hinge), each pair's two halves snapped together as the neck/tail/arm/leg joints. Build each half on its own plates.`
@@ -179,7 +185,15 @@ ${shown.map((e) => "- " + e).join("\n")}${errors.length > shown.length ? `\n- ..
 Fix every problem and return the complete corrected model (all parts, not just the changed ones). Part numbers like #12 are positions in your parts list, counting from 0. If the design is too hard to make work, simplify it.`;
 }
 
-export const LOOK_AGAIN_MESSAGE = `The checker passed it. Here it is, posed, from the front, the back and the side. Look at it the way a 6-year-old would: does it clearly look like what he asked for? Fix anything that looks off, for example skinny or too-short legs, a flat or stick-like body, wings too small, a head with no eyes, jaw or horns, a neck or tail lying flat (pose it up or curl it). Keep what already works and stay in the same size range. Return the complete model with all parts and poses; if it already looks great, return it unchanged.`;
+const LOOK_INTRO = "The checker passed it. Here it is, posed, from the front, the back and the side.";
+const LOOK_OUTRO = "Keep what already works and stay in the same size range. Return the complete model with all parts and poses; if it already looks great, return it unchanged.";
+const LOOK_AGAIN_MESSAGE = `${LOOK_INTRO} Look at it the way a 6-year-old would: does it clearly look like what he asked for? Fix anything that looks off, for example skinny or too-short legs, a flat or stick-like body, wings too small, a head with no eyes, jaw or horns, a neck or tail lying flat (pose it up or curl it). ${LOOK_OUTRO}`;
+const LARGE_LOOK_AGAIN = `${LOOK_INTRO} Compare it with the Forest Fang Dragon's silhouette and fix whatever differs: tall jointed legs lifting the body well off the ground; a slender neck and tail of many small segments, rising and curling, with no gaps between them; leaf wings spread wide; 2-3 colours; a head with jaw, horns and eyes. ${LOOK_OUTRO}`;
+
+/** The look-again text: Large creatures are checked against the template's silhouette. */
+export function lookAgainMessage(opts: { request: string; size: Build["size"]; items: InventoryItem[] }): string {
+  return usesLargeTemplate(opts.items, opts.request, opts.size) ? LARGE_LOOK_AGAIN : LOOK_AGAIN_MESSAGE;
+}
 
 export const BUILD_SCHEMA = {
   type: "object",
