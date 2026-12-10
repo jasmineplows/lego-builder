@@ -3,9 +3,11 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { InventoryItem } from "../inventory/parse";
 import type { Build } from "../geometry/model";
 import { KID_MESSAGES, MAX_ATTEMPTS, checkReply, designParams } from "../claude/design";
-import { SYSTEM_PROMPT, repairMessage, requestMessage } from "../claude/prompt";
+import { LOOK_AGAIN_MESSAGE, SYSTEM_PROMPT, repairMessage, requestMessage } from "../claude/prompt";
 import { attemptLog, attemptStartLog } from "../claude/log";
 import type { EmailMessage } from "./email";
+
+type Design = Omit<Build, "id" | "createdAt">;
 
 export type Job = {
   id: string;
@@ -17,12 +19,14 @@ export type Job = {
   inventory: InventoryItem[];
   seq: number;
   createdAt: number;
-  round?: number; // 0 = first design, then 1..3 fix rounds
+  round?: number; // 0 = first design, then fix rounds, the look-again round and its fix rounds
   messages?: Anthropic.Beta.BetaMessageParam[];
   batchId?: string;
   submittedAt?: number;
   buildId?: string;
   message?: string; // kid-facing reason when failed
+  fallback?: Design; // the valid build sent for a look-again; delivered if the look-again doesn't work out
+  lookRound?: number; // round of the look-again batch
 };
 
 export type TickDeps = {
@@ -37,11 +41,15 @@ export type TickDeps = {
   };
   enqueue(t: { id: string; seq: number; delaySeconds: number }): Promise<void>;
   sendEmail(msg: EmailMessage): Promise<void>;
+  /** PNG pictures of a (posed) build from a few angles, for the look-again round. */
+  render(build: Pick<Build, "parts" | "poses">): Buffer[];
   now(): number;
   appUrl: string;
 };
 
-const GIVE_UP_MS = 60 * 60_000;
+const GIVE_UP_MS = 60 * 60_000; // no valid build yet: fail after this
+const LOOK_GIVE_UP_MS = 90 * 60_000; // look-again under way: deliver the fallback after this
+const LOOK_FIX_ROUNDS = 2;
 const FAST_POLL_MS = 10 * 60_000;
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -52,6 +60,8 @@ export async function tick({ id, seq }: { id: string; seq: number }, deps: TickD
   const now = deps.now();
   const round = job.round ?? 0;
   const messages = job.messages ?? [{ role: "user", content: requestMessage({ request: job.request, size: job.size, mode: job.mode, items: job.inventory }) }];
+  const fallback = job.fallback;
+  let usedFallback = false;
 
   const advance = async (next: Partial<Job>) => {
     Object.assign(job, next, { seq: job.seq + 1 });
@@ -60,18 +70,21 @@ export async function tick({ id, seq }: { id: string; seq: number }, deps: TickD
     await deps.enqueue({ id, seq: job.seq, delaySeconds: fast ? 60 : 120 });
   };
 
-  const submit = async (msgs: Anthropic.Beta.BetaMessageParam[], r: number) => {
-    const last = msgs[msgs.length - 1].content;
-    const requestChars = typeof last === "string" ? last.length : JSON.stringify(last).length;
-    console.log("design-start", JSON.stringify(attemptStartLog({ attempt: r + 1, size: job.size, effort: "high", requestChars, systemChars: SYSTEM_PROMPT.length })));
+  const submit = async (msgs: Anthropic.Beta.BetaMessageParam[], r: number, next: Partial<Job> = {}) => {
+    const last = msgs[msgs.length - 1].content ?? "";
+    let requestChars = 0; // text only: pictures are not counted
+    if (typeof last === "string") requestChars = last.length;
+    else for (const b of last) if (b.type === "text") requestChars += b.text.length;
+    const lookAgain = (next.fallback ?? fallback) !== undefined;
+    console.log("design-start", JSON.stringify(attemptStartLog({ attempt: r + 1, size: job.size, effort: "high", requestChars, systemChars: SYSTEM_PROMPT.length, lookAgain })));
     const batch = await deps.batches.create({ requests: [{ custom_id: id, params: designParams(msgs) }] });
-    await advance({ status: "running", batchId: batch.id, submittedAt: now, round: r, messages: msgs });
+    await advance({ status: "running", batchId: batch.id, submittedAt: now, round: r, messages: msgs, ...next });
   };
 
   const finish = async (next: Pick<Job, "status"> & Partial<Job>, parts: number, title = "") => {
     Object.assign(job, next, { seq: job.seq + 1 });
     await deps.saveJob(job);
-    console.log("design-done", JSON.stringify({ ms: now - job.createdAt, attempts: round + 1, parts, ok: job.status === "done" }));
+    console.log("design-done", JSON.stringify({ ms: now - job.createdAt, attempts: round + 1, parts, ok: job.status === "done", lookAgain: job.lookRound === undefined ? 0 : 1, fallback: usedFallback ? 1 : 0 }));
     if (job.status === "done") {
       const link = `${deps.appUrl}/build/${job.buildId}`;
       await deps.sendEmail({
@@ -90,7 +103,17 @@ export async function tick({ id, seq }: { id: string; seq: number }, deps: TickD
       });
     }
   };
-  const fail = (message: string) => finish({ status: "failed", message }, 0);
+  const deliver = async (design: Design) => {
+    const build: Build = { ...design, id: randomUUID(), createdAt: new Date(now).toISOString() };
+    await deps.saveBuild(build);
+    return finish({ status: "done", buildId: build.id }, build.parts.length, build.title);
+  };
+  // After the look-again has started, every dead end delivers the valid build from before it.
+  const fail = (message: string) => {
+    if (!fallback) return finish({ status: "failed", message }, 0);
+    usedFallback = true;
+    return deliver(fallback);
+  };
 
   if (job.status === "queued") {
     console.log("job-tick", JSON.stringify({ id, seq, status: job.status, round, batch: "" }));
@@ -100,7 +123,7 @@ export async function tick({ id, seq }: { id: string; seq: number }, deps: TickD
   const batchId = job.batchId ?? "";
   const { processing_status } = await deps.batches.retrieve(batchId);
   console.log("job-tick", JSON.stringify({ id, seq, status: job.status, round, batch: processing_status }));
-  const overdue = now - job.createdAt > GIVE_UP_MS;
+  const overdue = now - job.createdAt > (fallback ? LOOK_GIVE_UP_MS : GIVE_UP_MS);
   if (processing_status !== "ended") {
     if (!overdue) return advance({});
     await deps.batches.cancel?.(batchId);
@@ -121,19 +144,40 @@ export async function tick({ id, seq }: { id: string; seq: number }, deps: TickD
     JSON.stringify(
       attemptLog({
         attempt: round + 1, startedAt: job.submittedAt ?? now, now, usage: message.usage, stopReason: message.stop_reason,
-        partCount, errorCount: checked.kind === "fix" ? checked.errors.length : 0, thinkingChars, textChars,
+        partCount, errorCount: checked.kind === "fix" ? checked.errors.length : 0, thinkingChars, textChars, lookAgain: !!fallback,
       }),
     ),
   );
 
   if (checked.kind === "fail") return fail(checked.kidMessage);
+  const reply: Anthropic.Beta.BetaMessageParam = { role: "assistant", content: message.content };
   if (checked.kind === "fix") {
+    if (fallback) {
+      const fixRound = round + 1 - (job.lookRound ?? round);
+      if (fixRound > LOOK_FIX_ROUNDS || overdue) return fail(KID_MESSAGES.tooTricky);
+      return submit([...messages, reply, { role: "user", content: repairMessage(checked.errors, fixRound, LOOK_FIX_ROUNDS) }], round + 1);
+    }
     if (round + 1 >= MAX_ATTEMPTS) return finish({ status: "failed", message: KID_MESSAGES.tooTricky }, partCount);
     if (overdue) return finish({ status: "failed", message: KID_MESSAGES.tooSlow }, partCount);
-    return submit([...messages, { role: "assistant", content: message.content }, { role: "user", content: repairMessage(checked.errors, round + 1, MAX_ATTEMPTS) }], round + 1);
+    return submit([...messages, reply, { role: "user", content: repairMessage(checked.errors, round + 1, MAX_ATTEMPTS) }], round + 1);
   }
 
-  const build: Build = { ...checked.build, id: randomUUID(), createdAt: new Date(now).toISOString() };
-  await deps.saveBuild(build);
-  return finish({ status: "done", buildId: build.id }, build.parts.length, build.title);
+  if (fallback || overdue) return deliver(checked.build);
+  let pngs: Buffer[];
+  const t = performance.now();
+  try {
+    pngs = deps.render(checked.build);
+  } catch (e) {
+    console.log("look-render-error", JSON.stringify({ error: (e as Error).name }));
+    return deliver(checked.build);
+  }
+  console.log("look-render", JSON.stringify({ ms: Math.round(performance.now() - t), images: pngs.length, bytes: pngs.reduce((n, p) => n + p.length, 0) }));
+  const look: Anthropic.Beta.BetaMessageParam = {
+    role: "user",
+    content: [
+      ...pngs.map((p) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: p.toString("base64") } })),
+      { type: "text", text: LOOK_AGAIN_MESSAGE },
+    ],
+  };
+  return submit([...messages, reply, look], round + 1, { fallback: checked.build, lookRound: round + 1 });
 }

@@ -51,6 +51,7 @@ function harness(job: Job, opts: { status?: "in_progress" | "ended"; results?: R
     },
     enqueue: vi.fn(async () => {}),
     sendEmail: vi.fn(async () => {}),
+    render: vi.fn(() => [Buffer.from("png")]),
     now: () => opts.now ?? T0 + 5 * 60_000,
     appUrl: APP,
   };
@@ -99,9 +100,12 @@ describe("tick state machine", () => {
     expect(h.job()).toMatchObject({ status: "running", batchId: "batch_9", seq: 5 });
   });
 
-  it("valid result: saves the build, marks done, emails the absolute build link once, stops ticking", async () => {
+  it("valid result: after the look-again round, saves the build, marks done, emails the absolute build link once, stops ticking", async () => {
     const h = harness(newJob({ status: "running", batchId: "batch_1", seq: 2 }), { results: [{ custom_id: "job1", result: { type: "succeeded", message: reply(goodParts) } }] });
     await tick({ id: "job1", seq: 2 }, h.deps);
+    expect(h.deps.saveBuild).not.toHaveBeenCalled();
+    h.deps.enqueue.mockClear();
+    await tick({ id: "job1", seq: h.job().seq }, h.deps);
     expect(h.deps.saveBuild).toHaveBeenCalledTimes(1);
     const build = (h.deps.saveBuild.mock.calls[0] as unknown as [{ id: string; title: string; parts: unknown[]; steps: unknown[]; request: string }])[0];
     expect(build.parts).toHaveLength(8);

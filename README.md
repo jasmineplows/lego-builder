@@ -68,6 +68,9 @@ Leave `FAMILY_PASSCODE` empty to skip the passcode while trying it out.
 A build runs in the background, so nobody has to keep the page open, and you get an email with the link when it's ready.
 Claude designs through the Message Batches API. Upstash QStash calls `/api/jobs/tick` about once a minute to check on the batch,
 send fix rounds and save the finished build. Each call is short, so it fits Vercel's free plan.
+Once a design passes the checker, the server draws it from three sides and Claude gets one "look again" round to fix anything
+that looks off (up to 2 fix rounds after that). If that doesn't work out, the earlier valid build is delivered.
+Without a valid build a job gives up after 60 minutes; once the look-again has started, the valid build is delivered by 90 minutes.
 
 - **QStash** (console.upstash.com → QStash, free tier: 1,000 messages a day): copy `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` and `QSTASH_NEXT_SIGNING_KEY`.
   `/api/jobs/tick` skips the family passcode and checks the QStash signature instead.
@@ -76,7 +79,8 @@ send fix rounds and save the finished build. Each call is short, so it fits Verc
 - **`APP_URL`**: the site's public address, e.g. `https://brick-buddy.vercel.app`. Email links and QStash calls use it.
   Set it in production. QStash can't reach preview deployments behind Vercel's Deployment Protection, and it can't reach `localhost`.
   So background builds don't run with `npm run dev` unless `APP_URL` points at a public tunnel.
-- `npx tsx scripts/e2e-batch.ts "a dragon" L mine out.json` runs one real build through the same code with a local loop instead of QStash.
+- `npx tsx scripts/e2e-batch.ts "a dragon" L mine out/dragon` runs one real build through the same code with a local loop instead of QStash.
+  It writes `before.json`/`after.json` (around the look-again round) and their pictures to the folder.
   It uses your `ANTHROPIC_API_KEY` and costs real money.
 
 ## Cost

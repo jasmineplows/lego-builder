@@ -21,8 +21,8 @@ describe("thinking effort for design calls", () => {
 
 describe("evidence logging", () => {
   it("attempt-start row: only numbers and short labels", () => {
-    const row = attemptStartLog({ attempt: 1, size: "L", effort: "high", requestChars: 5846, systemChars: 6873 });
-    expect(row).toEqual({ attempt: 1, size: "L", effort: "high", requestChars: 5846, systemChars: 6873 });
+    const row = attemptStartLog({ attempt: 1, size: "L", effort: "high", requestChars: 5846, systemChars: 6873, lookAgain: false });
+    expect(row).toEqual({ attempt: 1, size: "L", effort: "high", requestChars: 5846, systemChars: 6873, lookAgain: 0 });
   });
 });
 
