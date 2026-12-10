@@ -50,7 +50,7 @@ describe("feedback button and form", () => {
   it("opens a form with what happened, an optional build link filled from the build page, and a required email", () => {
     expect(button).toMatch(/Feedback/);
     expect(button).toMatch(/<textarea/);
-    expect(button).toMatch(/type="email"[^>]*required|required[^>]*type="email"/s);
+    expect(button).toMatch(/type="email"[^>]*required|required[^>]*type="email"/);
     expect(button).toMatch(/\/build\//);
     expect(button).toContain("/api/feedback");
   });
@@ -79,7 +79,7 @@ describe("admin feedback endpoints", () => {
   it("both return 401 without the token, with a wrong one, or when FEEDBACK_ADMIN_TOKEN is not set", async () => {
     await submit({ message: "m", email: "t@example.com", page: "/" });
     const id = [...db.keys()][0];
-    for (const h of [{}, { Authorization: "Bearer wrong" }, { Authorization: TOKEN }, { Authorization: `Bearer ${TOKEN}x` }]) {
+    for (const h of [{} as Record<string, string>, { Authorization: "Bearer wrong" }, { Authorization: TOKEN }, { Authorization: `Bearer ${TOKEN}x` }]) {
       expect((await list(h)).status).toBe(401);
       expect((await ship(id, {}, h)).status).toBe(401);
     }
