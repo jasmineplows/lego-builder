@@ -13,6 +13,19 @@ export type BuildSummary = Pick<Build, "id" | "title" | "request" | "size" | "mo
   partCount: number;
 };
 
+export type FeedbackEntry = {
+  id: string;
+  createdAt: string;
+  message: string;
+  email: string;
+  page: string;
+  buildId?: string;
+  status: "new" | "shipped";
+  shippedAt?: string;
+  prUrl?: string;
+  summary?: string;
+};
+
 interface Store {
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown): Promise<void>;
@@ -80,6 +93,8 @@ const K = {
   build: (id: string) => `bb:build:${id}`,
   daily: (day: string) => `bb:daily:${day}`,
   job: (id: string) => `bb:job:${id}`,
+  feedbackIndex: "bb:feedback",
+  feedback: (id: string) => `bb:feedback:${id}`,
 };
 
 export async function getInventory(): Promise<Inventory | null> {
@@ -128,4 +143,23 @@ export async function getJob(id: string): Promise<Job | null> {
 
 export async function saveJob(job: Job): Promise<void> {
   await getStore().set(K.job(job.id), job);
+}
+
+export async function getFeedback(id: string): Promise<FeedbackEntry | null> {
+  return getStore().get<FeedbackEntry>(K.feedback(id));
+}
+
+export async function saveFeedback(entry: FeedbackEntry): Promise<void> {
+  const s = getStore();
+  await s.set(K.feedback(entry.id), entry);
+  const ids = (await s.get<string[]>(K.feedbackIndex)) ?? [];
+  if (!ids.includes(entry.id)) await s.set(K.feedbackIndex, [...ids, entry.id]);
+}
+
+/** Oldest first. */
+export async function listFeedback(): Promise<FeedbackEntry[]> {
+  const s = getStore();
+  const ids = (await s.get<string[]>(K.feedbackIndex)) ?? [];
+  const entries = await Promise.all(ids.map((id) => s.get<FeedbackEntry>(K.feedback(id))));
+  return entries.filter((e): e is FeedbackEntry => e !== null);
 }

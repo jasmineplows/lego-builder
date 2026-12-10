@@ -83,6 +83,19 @@ Without a valid build a job gives up after 60 minutes; once the look-again has s
   It writes `before.json`/`after.json` (around the look-again round) and their pictures to the folder.
   It uses your `ANTHROPIC_API_KEY` and costs real money.
 
+## Tester feedback
+
+The 💬 Feedback button on every page sends a note (what happened, an optional build link and a grown-up's email).
+Notes are stored in the same database as builds (Upstash Redis, or `.data/` locally) under `bb:feedback:<id>`, with an id list at `bb:feedback`.
+
+- `POST /api/feedback` (family passcode): `{ message, email, page, buildId? }` → `{ id }`, or `400 { error }`.
+- `GET /api/admin/feedback?status=new|shipped` (no status = all) → `{ feedback: FeedbackEntry[] }`, oldest first.
+- `POST /api/admin/feedback/<id>/shipped`: `{ prUrl?, summary? }` → `{ id, status: "shipped", emailed }`.
+  Marks the note shipped and emails the tester once; calling it again sends nothing. `404` for an unknown id.
+
+The two admin endpoints skip the family passcode and need `Authorization: Bearer <FEEDBACK_ADMIN_TOKEN>`.
+`FEEDBACK_ADMIN_TOKEN` is a long random string you set in the Vercel environment variables; without it they always answer `401`.
+
 ## Cost
 
 Each design uses Claude Opus 5.5 ($4 per million input tokens, $20 per million output tokens at the time of writing; batches are billed at half that).
