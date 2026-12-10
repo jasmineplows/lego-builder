@@ -77,6 +77,7 @@ export default function Home() {
         <p className="text-3xl font-black">Building {idea.trim()}!</p>
         <p className="text-xl text-slate-600" aria-live="polite">{status}</p>
         <p className="text-sm text-slate-500">Big builds can take a couple of minutes.</p>
+        <p className="text-sm text-slate-500">Please keep this page open and your screen awake until your build is ready!</p>
       </div>
     );
   }
