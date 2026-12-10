@@ -14,17 +14,10 @@ const IDEAS = [
   { emoji: "🤖", text: "a robot" },
 ];
 
-const SIZES = [
-  { id: "S", label: "Small", hint: "quick build", emoji: "🐭" },
-  { id: "M", label: "Medium", hint: "a bit longer", emoji: "🐶" },
-  { id: "L", label: "Large", hint: "big project", emoji: "🐘" },
-] as const;
-
 const EMAIL_KEY = "bb-email";
 
 export default function Home() {
   const [idea, setIdea] = useState("");
-  const [size, setSize] = useState<"S" | "M" | "L">("S");
   const [mode, setMode] = useState<"mine" | "dream">("mine");
   const savedEmail = useSyncExternalStore(
     () => () => {},
@@ -46,7 +39,7 @@ export default function Home() {
       const res = await fetch("/api/design", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request: idea, size, mode, email: email.trim() }),
+        body: JSON.stringify({ request: idea, mode, email: email.trim() }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.id) throw new Error(data.error ?? "Something went wrong.");
@@ -92,24 +85,6 @@ export default function Home() {
               className="rounded-full bg-sky px-4 py-2 text-lg font-bold ring-2 ring-brick-blue/20 hover:ring-brick-blue"
             >
               <span aria-hidden>{i.emoji}</span> {i.text.replace(/^an? /, "")}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="card">
-        <h2 className="text-2xl font-black mb-3">How big?</h2>
-        <div className="grid grid-cols-3 gap-3">
-          {SIZES.map((s) => (
-            <button
-              key={s.id}
-              onClick={() => setSize(s.id)}
-              aria-pressed={size === s.id}
-              className={`rounded-3xl p-4 text-center ring-4 transition ${size === s.id ? "bg-brick-yellow ring-[#1d2733]" : "bg-sky ring-transparent hover:ring-brick-yellow"}`}
-            >
-              <div className="text-4xl" aria-hidden>{s.emoji}</div>
-              <div className="text-xl font-black">{s.label}</div>
-              <div className="text-sm text-slate-600">{s.hint}</div>
             </button>
           ))}
         </div>

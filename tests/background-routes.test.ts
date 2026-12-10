@@ -50,7 +50,7 @@ describe("POST /api/design queues a background job", () => {
     expect(typeof data.id).toBe("string");
     expect(store.saveJob).toHaveBeenCalledTimes(1);
     const job = (store.saveJob.mock.calls[0] as unknown as [Record<string, unknown>])[0];
-    expect(job).toMatchObject({ id: data.id, status: "queued", request: "a dragon", size: "L", mode: "mine", email: "kid@example.com" });
+    expect(job).toMatchObject({ id: data.id, status: "queued", request: "a dragon", size: "M", mode: "mine", email: "kid@example.com" });
     expect(queue.enqueueTick).toHaveBeenCalledTimes(1);
     expect((queue.enqueueTick.mock.calls[0] as unknown as [{ id: string }])[0].id).toBe(data.id);
   });
