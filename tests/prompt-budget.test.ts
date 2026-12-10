@@ -64,7 +64,7 @@ describe("joint pieces appear only when he owns them", () => {
 
   it("owns joint pieces: nudge to use 2-4 snapped pairs, joint lines and the example", () => {
     const req = large(hers);
-    expect(req).toMatch(/at least 2/i);
+    expect(req).toMatch(/at least 10/i);
     expect(req).toMatch(/neck/i);
     expect(req).toMatch(/tail/i);
     expect(req).toMatch(/snap/i);
@@ -98,12 +98,12 @@ describe("joint pieces appear only when he owns them", () => {
   });
 
   it("dream mode also gets the joint section for what he owns", () => {
-    expect(large(hers, "dream")).toMatch(/at least 2/i);
+    expect(large(hers, "dream")).toMatch(/at least 10/i);
     expect(large(withoutJoints, "dream")).not.toMatch(/snap/i);
   });
 
   it("the Large request is capped in the prompt text only", () => {
-    expect(large(hers)).toMatch(/between 80 and 1[0-5]0 parts/);
+    expect(large(hers)).toMatch(/between 150 and 200 parts/);
     expect(requestMessage({ request: idea, size: "S", mode: "mine", items: hers })).toMatch(/between 12 and 35 parts/);
   });
 });
