@@ -1,8 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import BuildingAnimation from "@/components/BuildingAnimation";
+import Link from "next/link";
+import { useState, useSyncExternalStore } from "react";
 
 const IDEAS = [
   { emoji: "🐉", text: "a dragon" },
@@ -21,63 +20,51 @@ const SIZES = [
   { id: "L", label: "Large", hint: "big project", emoji: "🐘" },
 ] as const;
 
+const EMAIL_KEY = "bb-email";
+
 export default function Home() {
-  const router = useRouter();
   const [idea, setIdea] = useState("");
   const [size, setSize] = useState<"S" | "M" | "L">("S");
   const [mode, setMode] = useState<"mine" | "dream">("mine");
-  const [status, setStatus] = useState<string | null>(null);
+  const savedEmail = useSyncExternalStore(
+    () => () => {},
+    () => localStorage.getItem(EMAIL_KEY) ?? "",
+    () => "",
+  );
+  const [typedEmail, setTypedEmail] = useState<string | null>(null);
+  const email = typedEmail ?? savedEmail;
+  const [sending, setSending] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function build() {
-    if (!idea.trim()) return;
+    if (!idea.trim() || !email.trim()) return;
     setError(null);
-    setStatus("Getting my thinking cap on…");
+    setSending(true);
     try {
+      localStorage.setItem(EMAIL_KEY, email.trim());
       const res = await fetch("/api/design", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request: idea, size, mode }),
+        body: JSON.stringify({ request: idea, size, mode, email: email.trim() }),
       });
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ?? "Something went wrong.");
-      }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const ev = JSON.parse(line);
-          if (ev.type === "status") setStatus(ev.message);
-          if (ev.type === "error") throw new Error(ev.message);
-          if (ev.type === "done") {
-            router.push(`/build/${ev.id}`);
-            return;
-          }
-        }
-      }
-      throw new Error("The builder stopped before finishing. Let's try again!");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.id) throw new Error(data.error ?? "Something went wrong.");
+      setJobId(data.id);
     } catch (e) {
-      setStatus(null);
       setError((e as Error).message);
+    } finally {
+      setSending(false);
     }
   }
 
-  if (status) {
+  if (jobId) {
     return (
-      <div className="flex flex-col items-center justify-center gap-6 py-16 text-center">
-        <BuildingAnimation />
-        <p className="text-3xl font-black">Building {idea.trim()}!</p>
-        <p className="text-xl text-slate-600" aria-live="polite">{status}</p>
-        <p className="text-sm text-slate-500">Big builds can take a couple of minutes.</p>
-        <p className="text-sm text-slate-500">Please keep this page open and your screen awake until your build is ready!</p>
+      <div className="card flex flex-col items-center gap-4 py-12 text-center">
+        <p className="text-3xl font-black">Building {idea.trim()}! 🧱</p>
+        <p className="text-xl">We&apos;ll email you at <b>{email.trim()}</b> when it&apos;s ready.</p>
+        <p className="text-slate-600">Big builds can take a while. You can close this page.</p>
+        <Link href={`/job/${jobId}`} className="kid-button bg-brick-blue text-white">See how it&apos;s going</Link>
       </div>
     );
   }
@@ -150,10 +137,24 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="card">
+        <label htmlFor="email" className="block text-2xl font-black mb-1">Where should we send it?</label>
+        <p className="text-sm text-slate-600 mb-3">A grown-up&apos;s email. We&apos;ll send a link when the build is ready.</p>
+        <input
+          id="email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setTypedEmail(e.target.value)}
+          placeholder="grown-up@example.com"
+          className="w-full rounded-2xl border-4 border-brick-blue/30 bg-sky/50 p-3 text-xl font-bold focus:border-brick-blue focus:outline-none"
+        />
+      </section>
+
       {error && <p className="card bg-red-50 text-xl font-bold text-red-700" role="alert">{error}</p>}
 
-      <button onClick={build} disabled={!idea.trim()} className="kid-button bg-brick-red text-white text-3xl py-6">
-        Build it! 🚀
+      <button onClick={build} disabled={!idea.trim() || !email.trim() || sending} className="kid-button bg-brick-red text-white text-3xl py-6">
+        {sending ? "Sending…" : "Build it! 🚀"}
       </button>
     </div>
   );

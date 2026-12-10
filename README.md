@@ -60,11 +60,28 @@ Leave `FAMILY_PASSCODE` empty to skip the passcode while trying it out.
    - `FAMILY_PASSCODE`: the passcode the family types once per device (use a few words, not 4 digits)
    - `SESSION_SECRET`: any long random string
    - `DAILY_BUILD_LIMIT` (optional, default 20): the most new designs per day, to protect your API credits
+   - the QStash, Resend and `APP_URL` settings from **Background builds** below
 5. Redeploy, then open the site, type the passcode, go to **Grown-ups** and upload the inventory.
+
+## Background builds
+
+A build runs in the background, so nobody has to keep the page open, and you get an email with the link when it's ready.
+Claude designs through the Message Batches API. Upstash QStash calls `/api/jobs/tick` about once a minute to check on the batch,
+send fix rounds and save the finished build. Each call is short, so it fits Vercel's free plan.
+
+- **QStash** (console.upstash.com → QStash, free tier: 1,000 messages a day): copy `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` and `QSTASH_NEXT_SIGNING_KEY`.
+  `/api/jobs/tick` skips the family passcode and checks the QStash signature instead.
+- **Resend** (resend.com): set `RESEND_API_KEY`. The default sender `onboarding@resend.dev` can only email your own Resend address.
+  To email anyone else, verify a domain and set `RESEND_FROM`, e.g. `Brick Buddy <builds@yourdomain.com>`. Without a key, no email is sent, but the status page still works.
+- **`APP_URL`**: the site's public address, e.g. `https://brick-buddy.vercel.app`. Email links and QStash calls use it.
+  Set it in production. QStash can't reach preview deployments behind Vercel's Deployment Protection, and it can't reach `localhost`.
+  So background builds don't run with `npm run dev` unless `APP_URL` points at a public tunnel.
+- `npx tsx scripts/e2e-batch.ts "a dragon" L mine out.json` runs one real build through the same code with a local loop instead of QStash.
+  It uses your `ANTHROPIC_API_KEY` and costs real money.
 
 ## Cost
 
-Each design uses Claude Opus 5.5 ($4 per million input tokens, $20 per million output tokens at the time of writing).
+Each design uses Claude Opus 5.5 ($4 per million input tokens, $20 per million output tokens at the time of writing; batches are billed at half that).
 Most of the cost is output: the model's thinking plus the part list, more for bigger builds and when fix rounds are needed.
 Set a monthly spend limit in the Anthropic Console as a backstop.
 
@@ -77,8 +94,11 @@ Set a monthly spend limit in the Anthropic Console as a backstop.
 | `app/print/[id]/page.tsx` | printable guide |
 | `app/builds/page.tsx` | My Builds gallery |
 | `app/parent/page.tsx` | inventory upload and review |
-| `app/api/design/route.ts` | streams progress while Claude designs; saves the finished build |
-| `lib/claude/` | prompt, JSON schema, design → check → fix loop |
+| `app/api/design/route.ts` | saves a build job and starts it in the background |
+| `app/job/[id]/page.tsx` | build status while it runs; opens the build when done |
+| `app/api/jobs/` | job status, and the QStash tick that moves a job along |
+| `lib/jobs/` | the job state machine (design → check → fix), queue and email |
+| `lib/claude/` | prompt, JSON schema, batch request, reading a reply |
 | `lib/geometry/` | build types, checker, step planner |
 | `lib/catalog/` | part shapes and colors |
 | `lib/render/` | three.js brick geometry, still pictures for icons, print and thumbnails |

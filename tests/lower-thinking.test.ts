@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseInventoryText, type InventoryItem } from "../lib/inventory/parse";
-import { designEffort } from "../lib/claude/effort";
-import { attemptStartLog, heartbeatLog } from "../lib/claude/log";
+import { designParams } from "../lib/claude/design";
+import { attemptStartLog } from "../lib/claude/log";
 import { jointSection, requestMessage } from "../lib/claude/prompt";
 
 const hers = parseInventoryText(readFileSync(new URL("./fixtures/her-usable.tsv", import.meta.url), "utf8")).items;
@@ -10,30 +10,19 @@ const ask = (idea: string, size: "S" | "M" | "L" = "S", items: InventoryItem[] =
 const only = (ids: string[]) => hers.filter((i) => !/^(14417|14418|14704|22890|14419|60470b|11476|63868|61252|60897|44567b|50340|57909b|48336|2540|60478|65578|44861|79987|30383)$/.test(i.catalogId ?? "") || ids.includes(i.catalogId ?? ""));
 
 describe("thinking effort for design calls", () => {
-  it("is never high: the live Large build timed out and Small spent 73 s thinking at 'high'", () => {
-    for (const size of ["S", "M", "L"] as const) for (const attempt of [1, 2, 3, 4]) {
-      expect(["low", "medium"], `${size} attempt ${attempt}`).toContain(designEffort(size, attempt));
-    }
-  });
-  it("Large and Medium think least, and so do fix rounds", () => {
-    expect(designEffort("L", 1)).toBe("low");
-    expect(designEffort("M", 1)).toBe("low");
-    expect(designEffort("S", 1)).toBe("medium");
-    for (const size of ["S", "M", "L"] as const) for (const attempt of [2, 3, 4]) expect(designEffort(size, attempt)).toBe("low");
+  it("is high for every request now that builds run as background batches (low effort made Large builds flat)", () => {
+    const p = designParams([{ role: "user", content: ask("a dragon", "L") }]);
+    expect(p.output_config?.effort).toBe("high");
+    expect(p.max_tokens).toBe(128000);
+    expect(p).not.toHaveProperty("fallbacks");
+    expect(p).not.toHaveProperty("stream");
   });
 });
 
-describe("evidence logging for runs that get killed", () => {
+describe("evidence logging", () => {
   it("attempt-start row: only numbers and short labels", () => {
-    const row = attemptStartLog({ attempt: 1, size: "L", effort: "low", requestChars: 5846, systemChars: 6873 });
-    expect(row).toEqual({ attempt: 1, size: "L", effort: "low", requestChars: 5846, systemChars: 6873 });
-  });
-  it("heartbeat row says how far the stream got", () => {
-    const row = heartbeatLog({ attempt: 1, startedAt: 1000, now: 31000, gotFirstDelta: false, textChars: 0, parts: 0 });
-    expect(row).toEqual({ attempt: 1, elapsedMs: 30000, gotFirstDelta: false, textChars: 0, parts: 0 });
-    const later = heartbeatLog({ attempt: 2, startedAt: 0, now: 90500, gotFirstDelta: true, textChars: 4200, parts: 61 });
-    expect(later).toMatchObject({ elapsedMs: 90500, gotFirstDelta: true, parts: 61 });
-    for (const v of [...Object.values(row), ...Object.values(later)]) expect(["number", "boolean"]).toContain(typeof v);
+    const row = attemptStartLog({ attempt: 1, size: "L", effort: "high", requestChars: 5846, systemChars: 6873 });
+    expect(row).toEqual({ attempt: 1, size: "L", effort: "high", requestChars: 5846, systemChars: 6873 });
   });
 });
 

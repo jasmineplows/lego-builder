@@ -131,15 +131,15 @@ describe("attempt logging", () => {
     const row = attemptLog({
       attempt: 2, startedAt: 1000, now: 61500,
       usage: { input_tokens: 5000, output_tokens: 9000, cache_read_input_tokens: 4000, cache_creation_input_tokens: 0 },
-      stopReason: "end_turn", partCount: 90, errorCount: 3, thinkingChars: 12000, textChars: 6000, firstTokenMs: 2300,
+      stopReason: "end_turn", partCount: 90, errorCount: 3, thinkingChars: 12000, textChars: 6000,
     });
-    expect(row).toMatchObject({ attempt: 2, ms: 60500, inputTokens: 5000, outputTokens: 9000, cacheReadTokens: 4000, parts: 90, errors: 3, stopReason: "end_turn", thinkingChars: 12000, textChars: 6000, firstTokenMs: 2300 });
-    expect(Object.keys(row).sort()).toEqual(["attempt", "cacheCreateTokens", "cacheReadTokens", "errors", "firstTokenMs", "inputTokens", "ms", "outputTokens", "parts", "stopReason", "textChars", "thinkingChars"].sort());
+    expect(row).toMatchObject({ attempt: 2, ms: 60500, inputTokens: 5000, outputTokens: 9000, cacheReadTokens: 4000, parts: 90, errors: 3, stopReason: "end_turn", thinkingChars: 12000, textChars: 6000 });
+    expect(Object.keys(row).sort()).toEqual(["attempt", "cacheCreateTokens", "cacheReadTokens", "errors", "inputTokens", "ms", "outputTokens", "parts", "stopReason", "textChars", "thinkingChars"].sort());
     for (const v of Object.values(row)) expect(["number", "string"]).toContain(typeof v);
   });
 
   it("copes with missing usage", () => {
-    const row = attemptLog({ attempt: 1, startedAt: 0, now: 10, usage: undefined, stopReason: null, partCount: 0, errorCount: 0, thinkingChars: 0, textChars: 0, firstTokenMs: 0 });
+    const row = attemptLog({ attempt: 1, startedAt: 0, now: 10, usage: undefined, stopReason: null, partCount: 0, errorCount: 0, thinkingChars: 0, textChars: 0 });
     expect(row.inputTokens).toBe(0);
     expect(row.stopReason).toBe("");
   });

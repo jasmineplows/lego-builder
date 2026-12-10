@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, isValidSession } from "@/lib/auth";
 
-// Everything except the login page, the login API and static assets needs the family passcode.
+// Everything except the login page, the login API, the QStash tick (signature-checked) and static assets needs the family passcode.
 export async function proxy(request: NextRequest) {
   if (await isValidSession(request.cookies.get(AUTH_COOKIE)?.value)) return NextResponse.next();
   if (request.nextUrl.pathname.startsWith("/api/")) {
@@ -13,5 +13,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|api/login|_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  matcher: ["/((?!login|api/login|api/jobs/tick|_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };
