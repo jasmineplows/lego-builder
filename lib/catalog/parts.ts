@@ -19,6 +19,7 @@ export type PartKind =
   | "cone"
   | "baseplate"
   | "tooth-plate"
+  | "leaf-plate"
   | "ball-plate"
   | "socket-plate"
   | "clip-plate"
@@ -136,6 +137,10 @@ export const PARTS: PartDef[] = [
   // Plates with teeth: good for dragons and monsters. The tooth sticks out past the footprint.
   { id: "15070", name: "Plate, Modified 1 x 1 with Tooth Vertical", kind: "tooth-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
   { id: "49668", name: "Plate, Modified 1 x 1 with Tooth Horizontal", kind: "tooth-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
+  // Plant plates: the leaf sticks out past the footprint, like a tooth.
+  { id: "5151", name: "Plant Plate, Round 1 x 2 with Curved, Upright Leaf", kind: "leaf-plate", w: 2, d: 1, h: 1, topStuds: "all", bottom: "all" },
+  { id: "3565", name: "Plant Plate, Round 1 x 2 with Rounded Leaf", kind: "leaf-plate", w: 2, d: 1, h: 1, topStuds: "all", bottom: "all" },
+  { id: "32607", name: "Plant, Plate 1 x 1 Round with 3 Leaves", kind: "leaf-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
 
   // Articulated joint pieces. The joint feature sticks out past the footprint (see docs/articulated-parts.md).
   jp("14417", "Plate, Modified 1 x 2 with Ball on Back Side", "ball-plate", 2, 1, 1, "all", `ball sticks out of the ${BACK}, about 1 stud, centered`),
@@ -337,7 +342,7 @@ export function catalogForPrompt(ids?: Set<string>, scope: "all" | "plain" | "jo
         : joint ? ` studs only ${cellList(p.topStuds)}` : " top:back row";
       const bottom = p.bottom === "all" ? "" : p.bottom === "none" ? " bottom:none" : " bottom:back row";
       const shape = p.cells ? ` L:${cellList(p.cells)}` : "";
-      const tooth = p.kind === "tooth-plate" ? " tooth sticks out" : "";
+      const tooth = p.kind === "tooth-plate" ? " tooth sticks out" : p.kind === "leaf-plate" ? " leaf sticks out" : "";
       const ports = p.ports?.length
         ? ` ${p.ports.map((q) => `${PORT_NAME[q.type]}@(${q.at.map(fmt).join(",")})${q.facing}`).join("; ")}`
         : p.note ? ` ${p.note.replace(/ at rot 0; keep that side free.*$/, "")}` : "";
