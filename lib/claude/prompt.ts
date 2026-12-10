@@ -80,19 +80,60 @@ export const JOINT_EXAMPLE: BuildPart[] = [
 const BALLS = ["14417", "22890", "14419"];
 const SOCKETS = ["14704", "14418", "14419"];
 
-/** Joint-piece help for the request: only for joint pieces he owns ("" if none). */
-export function jointSection(items: InventoryItem[]): string {
+const CLIPS = ["11476", "60470b", "63868", "61252", "60897", "44861", "79987"];
+const BARS = ["48336", "2540", "60478"];
+const HINGE_A = ["44567b"];
+const HINGE_B = ["50340"];
+const JOINT_IDEA = /neck|tail|arm|leg|wing|jaw|mech|robot|dragon|dinosaur|creature|monster|crane|claw|snake|octopus|spider|bendy|move|wiggl/i;
+
+/** Owned joint pieces with their colors, e.g. "14417 (Dark Bluish Gray) or 22890 (Black)". */
+function ownedWithColors(items: InventoryItem[], ids: string[]): string {
+  const out: string[] = [];
+  for (const id of ids) {
+    const colors = new Set<string>();
+    for (const i of items) {
+      if (!i.usable || i.qty <= 0 || !i.catalogId) continue;
+      if (findPart(i.catalogId)?.id === id) colors.add(i.color);
+    }
+    if (colors.size) out.push(`${id} (${[...colors].join("/")})`);
+  }
+  return out.join(" or ");
+}
+
+/** One compact line per pair kind he owns both halves of ("" if none). */
+function pairsLine(items: InventoryItem[]): string {
+  const kinds: [string, string[], string[]][] = [
+    ["ball+socket", BALLS, SOCKETS],
+    ["clip+bar", CLIPS, BARS],
+    ["hinge", HINGE_A, HINGE_B],
+  ];
+  const parts: string[] = [];
+  for (const [name, a, b] of kinds) {
+    const as = ownedWithColors(items, a);
+    const bs = ownedWithColors(items, b);
+    if (as && bs) parts.push(`${name}: ${as} with ${bs}`);
+  }
+  return parts.length ? `Pairs he can snap: ${parts.join("; ")}` : "";
+}
+
+/** Joint-piece help for the request: only for joint pieces he owns ("" if none). `idea` picks the firm or soft last line. */
+export function jointSection(items: InventoryItem[], idea?: string): string {
   const ids = ownedJointIds(items);
   if (ids.size === 0) return "";
+  const pairs = pairsLine(items);
+  const last =
+    pairs && (idea === undefined || JOINT_IDEA.test(idea))
+      ? "MUST: use at least 2 snapped joint pairs (ball+socket, clip+bar or hinge), each pair's two halves snapped together as the neck/tail/arm/leg joints. Build each half on its own plates."
+      : "Optional: use a snapped joint pair where it fits.";
   const example =
     BALLS.some((b) => ids.has(b)) && SOCKETS.some((s) => ids.has(s))
       ? `\nGeometry illustration only, use his parts/colors:${JOINT_EXAMPLE.map((p) => JSON.stringify(p)).join(",")}. The ball faces back (-z), the socket faces front, 1 stud gap, each half on its own 2x2 plate: they snap.`
       : "";
   return `
 
-Joint pieces he owns: ball meets socket, clip meets handle bar, 1-finger meets 2-finger hinge. Put the two joint points (name@(x,y,z) from the min corner at rot 0, then the side it sticks out; rot turns it) at the same spot; ball/socket and hinges face each other, 1 stud gap, same y. A snap counts as a connection. A joint's space is solid: keep the side it sticks out free.
-${catalogForPrompt(ids, "joint")}
-If the idea has a neck, tail, arms, legs, wings or a jaw, or is a robot, mech or creature, use at least 2 to 4 snapped joint pairs (~6 joint pieces max). Build each snapped pair as its own small sub-assembly (each half on its own plates).${example}`;
+Joint pieces he owns: ball meets socket, clip meets handle bar, 1-finger meets 2-finger hinge (use a pair only when he owns both halves). Put the two joint points (name@(x,y,z) from the min corner at rot 0, then the side it sticks out; rot turns it) at the same spot; ball/socket and hinges face each other, 1 stud gap, same y. A snap counts as a connection. A joint's space is solid: keep the side it sticks out free.
+${catalogForPrompt(ids, "joint")}${pairs ? `\n${pairs}` : ""}${example}
+${last}`;
 }
 
 /** Part-count range shown in the prompt only. Large is capped lower than SIZE_RANGES to keep generation inside the time limit. */
@@ -120,7 +161,7 @@ ${inventoryForPrompt(opts.items) || "(empty)"}
 He wants to build: "${opts.request.replace(/"/g, "'").slice(0, 300)}"
 
 Size: ${sizeWord}, between ${r.min} and ${r.max} parts${opts.size === "L" ? " (fewer, bigger parts are welcome)" : ""}.
-${rules}${jointSection(opts.items)}`;
+${rules}${jointSection(opts.items, opts.request)}`;
 }
 
 export function repairMessage(errors: string[], attempt: number, maxAttempts: number): string {
