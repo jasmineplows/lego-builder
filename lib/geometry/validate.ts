@@ -1,5 +1,5 @@
 import { findColor } from "../catalog/colors";
-import { worldBottom, worldCells, worldTopStuds, type PartDef } from "../catalog/parts";
+import { worldBottom, worldCells, worldFeatureCells, worldPorts, worldTopStuds, type PartDef, type WorldPort } from "../catalog/parts";
 import type { InventoryItem } from "../inventory/parse";
 import { GRID_LIMIT, HEIGHT_LIMIT, invKey, partDef, type BuildPart, type ShortfallItem } from "./model";
 
@@ -13,6 +13,8 @@ export type ValidationResult = {
   below: number[][];
   /** for each part, parts sitting on its studs */
   above: number[][];
+  /** snapped joint pairs [a, b] with a < b (also present in `links`, not in below/above) */
+  mates: [number, number][];
 };
 
 export type ValidateOptions = {
@@ -23,6 +25,39 @@ export type ValidateOptions = {
 
 const k3 = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
+const OPPOSITE: Record<string, string> = { back: "front", front: "back", left: "right", right: "left" };
+
+/** Do two world ports snap together? (rules: docs/articulated-parts.md) */
+function snaps(a: WorldPort, b: WorldPort): boolean {
+  const [ax, ay, az] = a.world;
+  const [bx, by, bz] = b.world;
+  const same = Math.abs(ax - bx) <= 0.01 && Math.abs(ay - by) <= 0.01 && Math.abs(az - bz) <= 0.01;
+  const pair = (t1: string, t2: string) => (a.type === t1 && b.type === t2) || (a.type === t2 && b.type === t1);
+  if (pair("towball", "towsocket")) return same && OPPOSITE[a.facing] === b.facing;
+  if (pair("finger1", "finger2")) return same && a.axis === b.axis && OPPOSITE[a.facing] === b.facing;
+  if (pair("clip", "bar")) return a.axis === b.axis && Math.abs(ax - bx) <= 0.1 && Math.abs(az - bz) <= 0.1 && Math.abs(ay - by) <= 0.25;
+  return false;
+}
+
+/** Plain name of the joint at a feature voxel, for messages. */
+function jointName(def: PartDef, cx: number): string {
+  switch (def.kind) {
+    case "ball-plate": case "ball-brick": return "ball";
+    case "socket-plate": return def.id === "14419" && cx < 0 ? "ball" : "socket";
+    case "clip-plate": return "clip";
+    case "handle-plate": return "handle bar";
+    case "hinge-plate": return def.id === "30383" ? "finger on top" : "hinge finger";
+    default: return "spike";
+  }
+}
+const SNAPS_ONLY: Record<string, string> = {
+  ball: "a ball snaps only into a socket facing it",
+  socket: "a socket snaps only onto a ball facing it",
+  clip: "a clip snaps only onto a handle bar",
+  "handle bar": "a handle bar takes only a clip",
+  "hinge finger": "a 1-finger hinge snaps only into a 2-finger hinge facing it",
+};
+
 export function validateBuild(parts: BuildPart[], opts: ValidateOptions): ValidationResult {
   const errors: string[] = [];
   const n = parts.length;
@@ -30,7 +65,9 @@ export function validateBuild(parts: BuildPart[], opts: ValidateOptions): Valida
   const below: number[][] = Array.from({ length: n }, () => []);
   const above: number[][] = Array.from({ length: n }, () => []);
 
-  if (n === 0) return { ok: false, errors: ["The build has no parts."], shortfall: [], links, below, above };
+  const mates: [number, number][] = [];
+
+  if (n === 0) return { ok: false, errors: ["The build has no parts."], shortfall: [], links, below, above, mates };
   if (opts.maxParts && n > opts.maxParts) errors.push(`The build has ${n} parts; the limit for this size is ${opts.maxParts}.`);
 
   // 1. Each part: known shape, known color, valid placement.
@@ -45,7 +82,7 @@ export function validateBuild(parts: BuildPart[], opts: ValidateOptions): Valida
     if (def && def.kind === "baseplate" && p.y !== 0) errors.push(`#${i}: a baseplate must be at y=0.`);
     return def;
   });
-  if (errors.length) return { ok: false, errors, shortfall: [], links, below, above };
+  if (errors.length) return { ok: false, errors, shortfall: [], links, below, above, mates };
 
   // 2. Bounds and overlaps (voxels of 1 stud × 1 stud × 1 plate).
   const occupied = new Map<string, number>();
@@ -76,6 +113,61 @@ export function validateBuild(parts: BuildPart[], opts: ValidateOptions): Valida
         } else occupied.set(key, i);
       }
     }
+  });
+
+  // 2b. Joint mates: ports of different parts that line up snap together (a link, not a press-down link).
+  const where = (i: number) => `${parts[i].part} at x=${parts[i].x},y=${parts[i].y},z=${parts[i].z}`;
+  const ports: { i: number; ports: WorldPort[] }[] = [];
+  parts.forEach((p, i) => {
+    if (defs[i]!.ports) ports.push({ i, ports: worldPorts(defs[i]!, p) });
+  });
+  const mated = new Set<string>();
+  for (let a = 0; a < ports.length; a++) {
+    for (let b = a + 1; b < ports.length; b++) {
+      if (ports[a].ports.some((pa) => ports[b].ports.some((pb) => snaps(pa, pb)))) {
+        const [i, j] = [ports[a].i, ports[b].i]; // ports are in part order, so i < j
+        mated.add(`${i}-${j}`);
+        mates.push([i, j]);
+        links[i].push(j);
+        links[j].push(i);
+      }
+    }
+  }
+
+  // 2c. Joint space: the voxels a joint needs must stay free (except for the part it snaps to).
+  const featureAt = new Map<string, { i: number; name: string }[]>();
+  const jointPairs = new Set<string>();
+  parts.forEach((p, i) => {
+    const def = defs[i]!;
+    if (!def.features) return;
+    const feats = worldFeatureCells(def, p);
+    def.features.forEach(([fx], idx) => {
+      const [x, y, z] = feats[idx];
+      if (x < 0 || z < 0 || x >= GRID_LIMIT || z >= GRID_LIMIT || y < 0) return;
+      const name = jointName(def, fx);
+      const body = occupied.get(k3(x, y, z));
+      if (body !== undefined && body !== i) {
+        const key = `b${body}-${i}`;
+        if (!jointPairs.has(key)) {
+          jointPairs.add(key);
+          errors.push(`#${body} (${where(body)}) is inside the ${name} of #${i} (${where(i)}). Keep the joint's side free.`);
+        }
+      }
+      const k = k3(x, y, z);
+      const list = featureAt.get(k) ?? [];
+      for (const o of list) {
+        if (o.i === i) continue;
+        const [lo, hi] = o.i < i ? [o.i, i] : [i, o.i];
+        const key = `f${lo}-${hi}`;
+        if (jointPairs.has(key) || mated.has(`${lo}-${hi}`)) continue;
+        jointPairs.add(key);
+        const hiName = hi === i ? name : o.name;
+        const loName = hi === i ? o.name : name;
+        errors.push(`#${hi}'s ${hiName} bumps into #${lo}'s ${loName} but they don't snap: ${SNAPS_ONLY[hiName] ?? "joints must line up exactly to snap"}.`);
+      }
+      list.push({ i, name });
+      featureAt.set(k, list);
+    });
   });
 
   // 3. Stud connections: a part's bottom sockets at height y meet studs on top of another part ending at y.
@@ -122,9 +214,28 @@ export function validateBuild(parts: BuildPart[], opts: ValidateOptions): Valida
       const list = g.slice(0, 12).map((i) => `#${i}`).join(", ") + (g.length > 12 ? ` and ${g.length - 12} more` : "");
       errors.push(
         lonely
-          ? `#${g[0]} (${parts[g[0]].part} at x=${parts[g[0]].x},y=${parts[g[0]].y},z=${parts[g[0]].z}) is floating: no studs connect it to any other part.`
-          : `Parts ${list} are not connected to the main model. Every part must click onto studs of another part (smooth tiles and slope faces have no studs).`,
+          ? `#${g[0]} (${parts[g[0]].part} at x=${parts[g[0]].x},y=${parts[g[0]].y},z=${parts[g[0]].z}) is floating: no studs or joints connect it to any other part.`
+          : `Parts ${list} are not connected to the main model. Every part must click onto studs of another part or snap into a matching joint (smooth tiles and slope faces have no studs).`,
       );
+    }
+    // One hint at most: a joint of a loose part that nearly meets a compatible joint of another group.
+    const MATE_WITH: Record<string, string> = { towball: "towsocket", towsocket: "towball", clip: "bar", bar: "clip", finger1: "finger2", finger2: "finger1" };
+    const HOW: Record<string, string> = {
+      towball: "A ball and socket must face each other with a 1 stud gap at the same height",
+      towsocket: "A ball and socket must face each other with a 1 stud gap at the same height",
+      finger1: "A 1-finger and 2-finger hinge must face each other with a 1 stud gap at the same height",
+      finger2: "A 1-finger and 2-finger hinge must face each other with a 1 stud gap at the same height",
+      clip: "A clip must sit on the handle bar at the same height, parallel to it",
+      bar: "A clip must sit on the handle bar at the same height, parallel to it",
+    };
+    hint: for (const a of ports) for (const b of ports) {
+      if (comp[a.i] === comp[b.i]) continue;
+      for (const pa of a.ports) for (const pb of b.ports) {
+        if (MATE_WITH[pa.type] !== pb.type) continue;
+        if (Math.hypot(pa.world[0] - pb.world[0], pa.world[2] - pb.world[2]) > 1.5) continue;
+        errors.push(`Hint: #${a.i}'s ${pa.type === "bar" ? "handle bar" : pa.type.replace("tow", "")} and #${b.i}'s ${pb.type === "bar" ? "handle bar" : pb.type.replace("tow", "")} are close but don't line up. ${HOW[pa.type]}.`);
+        break hint;
+      }
     }
   }
 
@@ -153,5 +264,5 @@ export function validateBuild(parts: BuildPart[], opts: ValidateOptions): Valida
     }
   }
 
-  return { ok: errors.length === 0, errors, shortfall, links, below, above };
+  return { ok: errors.length === 0, errors, shortfall, links, below, above, mates };
 }

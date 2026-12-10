@@ -29,6 +29,12 @@ export type PartKind =
 
 export type Cell = [number, number]; // [x, z] within the footprint at rotation 0
 
+export type PortType = "towball" | "towsocket" | "bigball" | "clip" | "bar" | "finger1" | "finger2";
+export type Facing = "back" | "front" | "left" | "right" | "up";
+export type Axis = "x" | "y" | "z";
+/** A snap point. `at` = [x, y, z] at rotation 0: x/z in studs from the min corner (may be outside), y in plates from the bottom. */
+export type Port = { type: PortType; at: [number, number, number]; facing: Facing; axis?: Axis };
+
 export type PartDef = {
   id: string; // canonical BrickLink design id
   name: string;
@@ -41,6 +47,8 @@ export type PartDef = {
   bottom: "all" | "none" | Cell[]; // cells that accept a stud from below
   aliases?: string[];
   note?: string; // extra text for the Claude prompt (which side a joint feature sticks out)
+  ports?: Port[]; // snap points (joints)
+  features?: [number, number, number][]; // joint space voxels: rot-0 cell x, cell z, dy (plates from the part's y)
 };
 
 const rect = (w: number, d: number): Cell[] => {
@@ -147,7 +155,56 @@ export const PARTS: PartDef[] = [
   jp("2540", "Plate, Modified 1 x 2 with Side Handle (Free Ends)", "handle-plate", 2, 1, 1, "all", `handle sticks out of the ${BACK}, about 0.8 stud`),
   jp("60478", "Plate, Modified 1 x 2 with Handle on End", "handle-plate", 2, 1, 1, "all", "handle sticks out of the right end (right, +x), about 0.8 stud"),
   { id: "65578", name: "Bar, Angled, with 1 x 1 Round Plate on End", kind: "bar-plate", w: 1, d: 1, h: 3, topStuds: "all", bottom: "none", note: "one stud on top; a thin bar hangs down inside the footprint column" },
+  // Joint pieces with the feature on top: the clip/finger rises about 2 plates above the top surface.
+  jp("44861", "Plate, Modified 1 x 2 with Clip on Top", "clip-plate", 2, 1, 1, [[0, 0]], "clip rises above cell (1,0), no stud there"),
+  jp("79987", "Plate, Modified 1 x 3 with 2 Clips on Top", "clip-plate", 3, 1, 1, [[1, 0]], "clips rise above cells (0,0) and (2,0), no studs there"),
+  jp("30383", "Hinge Plate 1 x 2 with Finger on Top", "hinge-plate", 2, 1, 1, [[0, 0]], "finger rises above cell (1,0), no stud there"),
 ];
+
+// Snap points and joint space (docs/articulated-parts.md, "Snapping (PR 2)").
+const BACKX = (type: PortType, x: number, y: number, axis: Axis = "x"): Port => ({ type, at: [x, y, -0.5], facing: "back", axis });
+const PORTS: Record<string, Port[]> = {
+  "14417": [{ type: "towball", at: [1, 0.5, -0.5], facing: "back" }],
+  "22890": [{ type: "towball", at: [2.5, 0.5, 0.5], facing: "right" }],
+  "14419": [{ type: "towball", at: [-0.5, 0.5, 0.5], facing: "left" }, { type: "towsocket", at: [2.5, 0.5, 0.5], facing: "right" }],
+  "14418": [{ type: "towsocket", at: [2.5, 0.5, 0.5], facing: "right" }],
+  "14704": [{ type: "towsocket", at: [1, 0.5, -0.5], facing: "back" }],
+  "57909b": [{ type: "bigball", at: [3, 1.75, 1], facing: "right" }],
+  "60470b": [BACKX("clip", 0.5, 1), BACKX("clip", 1.5, 1)],
+  "11476": [BACKX("clip", 1, 1)],
+  "63868": [{ type: "clip", at: [2.5, 1, 0.5], facing: "right", axis: "z" }],
+  "61252": [BACKX("clip", 0.5, 1)],
+  "60897": [BACKX("clip", 0.5, 0.5, "y")],
+  "44861": [{ type: "clip", at: [1.5, 1.75, 0.5], facing: "up", axis: "z" }],
+  "79987": [{ type: "clip", at: [0.5, 1.75, 0.5], facing: "up", axis: "z" }, { type: "clip", at: [2.5, 1.75, 0.5], facing: "up", axis: "z" }],
+  "48336": [BACKX("bar", 0.5, 0.75), BACKX("bar", 1, 0.75), BACKX("bar", 1.5, 0.75)],
+  "2540": [BACKX("bar", 1, 0.75)],
+  "60478": [{ type: "bar", at: [2.5, 0.75, 0.5], facing: "right", axis: "z" }],
+  "44567b": [BACKX("finger1", 1, 0.75)],
+  "50340": [BACKX("finger2", 1, 0.75)],
+};
+const feat = (cells: Cell[], dys: number[]): [number, number, number][] => cells.flatMap(([x, z]) => dys.map((dy) => [x, z, dy] as [number, number, number]));
+const SIDE2: Cell[] = [[0, -1], [1, -1]];
+const FEATURES: Record<string, [number, number, number][]> = {
+  "14417": feat(SIDE2, [-1, 0, 1]), "14704": feat(SIDE2, [-1, 0, 1]),
+  "22890": feat([[2, 0]], [-1, 0, 1]), "14418": feat([[2, 0]], [-1, 0, 1]),
+  "14419": feat([[-1, 0], [2, 0]], [-1, 0, 1]),
+  "60470b": feat(SIDE2, [-1, 0, 1]), "11476": feat(SIDE2, [-1, 0, 1]),
+  "61252": feat([[0, -1]], [-1, 0, 1]),
+  "60897": feat([[0, -1]], [0]),
+  "63868": feat([[2, 0]], [-1, 0, 1]),
+  "44861": feat([[1, 0]], [1, 2]),
+  "79987": feat([[0, 0], [2, 0]], [1, 2]),
+  "30383": feat([[1, 0]], [1, 2]),
+  "48336": feat(SIDE2, [0, 1]), "2540": feat(SIDE2, [0, 1]), "44567b": feat(SIDE2, [0, 1]), "50340": feat(SIDE2, [0, 1]),
+  "60478": feat([[2, 0]], [0, 1]),
+  "57909b": feat([[2, 0], [2, 1], [3, 0], [3, 1]], [0, 1, 2, 3]),
+  "65578": feat([[-1, 0]], [0]),
+};
+for (const p of PARTS) {
+  if (PORTS[p.id]) p.ports = PORTS[p.id];
+  if (FEATURES[p.id]) p.features = FEATURES[p.id];
+}
 
 const BY_ID = new Map<string, PartDef>();
 for (const p of PARTS) {
@@ -221,15 +278,57 @@ export function worldBottom(p: PartDef, pl: Placement): Cell[] {
   });
 }
 
+const FACE_ROT: Record<Facing, Facing[]> = {
+  // facing after rot 0, 90, 180, 270 (back = -z turns into right = +x at rot 90)
+  back: ["back", "right", "front", "left"],
+  right: ["right", "front", "left", "back"],
+  front: ["front", "left", "back", "right"],
+  left: ["left", "back", "right", "front"],
+  up: ["up", "up", "up", "up"],
+};
+
+export type WorldPort = Port & { world: [number, number, number] };
+
+/** Ports in world space: centre (x, y, z) in studs/plates, rotated facing and axis. */
+export function worldPorts(p: PartDef, pl: Placement): WorldPort[] {
+  const ri = pl.rot / 90;
+  return (p.ports ?? []).map((port) => {
+    const [px, py, pz] = port.at;
+    const [rx, rz] =
+      pl.rot === 0 ? [px, pz] : pl.rot === 90 ? [p.d - pz, px] : pl.rot === 180 ? [p.w - px, p.d - pz] : [pz, p.w - px];
+    const axis = port.axis === "x" && ri % 2 === 1 ? "z" : port.axis === "z" && ri % 2 === 1 ? "x" : port.axis;
+    return { ...port, facing: FACE_ROT[port.facing][ri], axis, at: port.at, world: [pl.x + rx, pl.y + py, pl.z + rz] };
+  });
+}
+
+/** Joint space voxels in world space: [x, y, z] of each 1 stud x 1 plate x 1 stud voxel. */
+export function worldFeatureCells(p: PartDef, pl: Placement): [number, number, number][] {
+  return (p.features ?? []).map(([cx, cz, dy]) => {
+    const [rx, rz] = rotateCell([cx, cz], p.w, p.d, pl.rot);
+    return [pl.x + rx, pl.y + dy, pl.z + rz] as [number, number, number];
+  });
+}
+
+const PORT_NAME: Record<PortType, string> = {
+  towball: "ball", towsocket: "socket", bigball: "big ball", clip: "clip", bar: "handle bar", finger1: "1-finger hinge", finger2: "2-finger hinge",
+};
+const fmt = (n: number) => String(Math.round(n * 100) / 100);
+
 /** One-line description of each part for the Claude prompt. */
 export function catalogForPrompt(ids?: Set<string>): string {
   return PARTS.filter((p) => !ids || ids.has(p.id))
     .map((p) => {
+      const joint = !!(p.ports || p.features);
       const studs =
-        p.topStuds === "all" ? "studs on top" : p.topStuds === "none" ? "smooth top (nothing attaches on top)" : `studs only on back row (z=0 at rot 0)`;
+        p.topStuds === "all" ? "studs on top" : p.topStuds === "none" ? "smooth top (nothing attaches on top)"
+        : joint ? `studs only on cells ${p.topStuds.map(([x, z]) => `(${x},${z})`).join(",")} at rot 0`
+        : `studs only on back row (z=0 at rot 0)`;
+      const ports = p.ports?.length
+        ? `. Joints at rot 0, (x, y plates, z) from the min corner: ${p.ports.map((q) => `${PORT_NAME[q.type]} at (${q.at.map(fmt).join(", ")}) facing ${q.facing}`).join("; ")}`
+        : "";
       const bottom = p.bottom === "all" ? "" : p.bottom === "none" ? ", nothing attaches below" : ", only back row (z=0) attaches below";
       const shape = p.cells ? ", L-shaped: cells (0,0),(1,0),(0,1)" : "";
-      return `${p.id}: ${p.name}, w=${p.w} d=${p.d} h=${p.h} plates, ${studs}${bottom}${shape}${p.note ? `. ${p.note}` : ""}`;
+      return `${p.id}: ${p.name}, w=${p.w} d=${p.d} h=${p.h} plates, ${studs}${bottom}${shape}${p.note ? `. ${p.note}` : ""}${ports}`;
     })
     .join("\n");
 }
