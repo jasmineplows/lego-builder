@@ -19,11 +19,11 @@ type Spec = {
 };
 const SPECS: Spec[] = [
   // ball / socket plates
-  { id: "14417", w: 2, d: 1, h: 1, studs: 2, bottom: "all", out: { back: 0.7 } },
+  { id: "14417", w: 2, d: 1, h: 1, studs: 2, bottom: "all", out: { back: 0.8 } },
   { id: "14418", w: 2, d: 1, h: 1, studs: 0, bottom: "all", out: { right: 0.7 } },
   { id: "14704", w: 2, d: 1, h: 1, studs: 2, bottom: "all", out: { back: 0.7 } },
-  { id: "22890", w: 2, d: 1, h: 1, studs: 2, bottom: "all", out: { right: 0.7 } },
-  { id: "14419", w: 2, d: 1, h: 1, studs: 0, bottom: "all", out: { left: 0.7, right: 0.7 } },
+  { id: "22890", w: 2, d: 1, h: 1, studs: 2, bottom: "all", out: { right: 0.8 } },
+  { id: "14419", w: 2, d: 1, h: 1, studs: 0, bottom: "all", out: { left: 0.8, right: 0.7 } },
   // clip plates
   { id: "60470b", w: 2, d: 1, h: 1, studs: 2, bottom: "all", out: { back: 1.1 } },
   { id: "11476", w: 2, d: 1, h: 1, studs: 2, bottom: "all", out: { back: 1.1 } },

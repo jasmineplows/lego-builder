@@ -138,8 +138,11 @@ describe("posed joints stay connected", () => {
     const out = pts.filter((p) => p.z < neck[ball].z - 1e-6);
     expect(out.length).toBeGreaterThan(0);
     const tip = Math.min(...out.map((p) => p.z));
-    const sphere = out.filter((p) => p.z < port.world[2] + 0.05);
-    const cz = (Math.min(...sphere.map((p) => p.z)) + Math.max(...sphere.map((p) => p.z))) / 2;
+    // the ball's equator (its widest ring across x) is its centre
+    const cx = port.world[0];
+    const widest = Math.max(...out.map((p) => Math.abs(p.x - cx)));
+    const ring = out.filter((p) => Math.abs(p.x - cx) > widest - 1e-3);
+    const cz = ring.reduce((s, p) => s + p.z, 0) / ring.length;
     expect(tip).toBeLessThan(port.world[2]);
     expect(Math.abs(cz - port.world[2])).toBeLessThan(0.08);
   });
