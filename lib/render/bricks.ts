@@ -48,6 +48,78 @@ function studsOn(def: PartDef, topY: number, hollow = false): THREE.BufferGeomet
   return cells.map(([x, z]) => studGeometry(x, z, topY, hollow));
 }
 
+// Joint features of the articulated parts: which side they stick out of, where along that edge, and how far (studs).
+type Joint = { type: "ball" | "socket" | "clip" | "finger" | "handle"; side: "back" | "left" | "right"; along: number; len: number };
+const JOINTS: Record<string, Joint[]> = {
+  "14417": [{ type: "ball", side: "back", along: 1, len: 0.9 }],
+  "14418": [{ type: "socket", side: "right", along: 0.5, len: 0.75 }],
+  "14704": [{ type: "socket", side: "back", along: 1, len: 0.75 }],
+  "22890": [{ type: "ball", side: "right", along: 0.5, len: 0.9 }],
+  "14419": [{ type: "ball", side: "left", along: 0.5, len: 0.9 }, { type: "socket", side: "right", along: 0.5, len: 0.75 }],
+  "60470b": [{ type: "clip", side: "back", along: 0.5, len: 1.2 }, { type: "clip", side: "back", along: 1.5, len: 1.2 }],
+  "11476": [{ type: "clip", side: "back", along: 1, len: 1.2 }],
+  "63868": [{ type: "clip", side: "right", along: 0.5, len: 1.2 }],
+  "61252": [{ type: "clip", side: "back", along: 0.5, len: 1.2 }],
+  "60897": [{ type: "clip", side: "back", along: 0.5, len: 1.2 }],
+  "44567b": [{ type: "finger", side: "back", along: 1, len: 1.3 }],
+  "50340": [{ type: "finger", side: "back", along: 0.5, len: 1.3 }, { type: "finger", side: "back", along: 1.5, len: 1.3 }],
+  "57909b": [{ type: "ball", side: "right", along: 1, len: 1.6 }],
+  "48336": [{ type: "handle", side: "back", along: 1, len: 0.8 }],
+  "2540": [{ type: "handle", side: "back", along: 1, len: 0.8 }],
+  "60478": [{ type: "handle", side: "right", along: 0.5, len: 0.8 }],
+};
+
+/** One joint feature. Built pointing along +x from the origin (symmetric in z), then turned onto its side. */
+function jointFeature(f: Joint, w: number, H: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const yc = H / 2;
+  const slab = (x0: number, x1: number, half: number, y0 = 0, y1 = H) => parts.push(box(x0, y0, -half, x1, y1, half));
+  const flatRing = (cx: number, r: number, tube: number) => {
+    const t = new THREE.TorusGeometry(r, tube, 8, 24);
+    t.rotateX(Math.PI / 2);
+    t.translate(cx, yc, 0);
+    parts.push(t.toNonIndexed());
+  };
+  switch (f.type) {
+    case "ball": {
+      const r = H > 0.5 ? 0.3 : 0.25;
+      const neck = new THREE.CylinderGeometry(0.1, 0.1, f.len - r, 10);
+      neck.rotateZ(Math.PI / 2);
+      neck.translate((f.len - r) / 2, yc, 0);
+      const ball = new THREE.SphereGeometry(r, 16, 12);
+      ball.translate(f.len - r, yc, 0);
+      parts.push(neck.toNonIndexed(), ball.toNonIndexed());
+      break;
+    }
+    case "socket":
+      slab(0, f.len - 0.35, 0.15);
+      flatRing(f.len - 0.35, 0.27, 0.08);
+      break;
+    case "clip":
+      slab(0, 0.5, 0.12);
+      flatRing(f.len - 0.29, 0.22, 0.07);
+      break;
+    case "finger":
+      slab(0, f.len, 0.25);
+      break;
+    case "handle":
+      // two side bars and a cross bar make a loop
+      parts.push(box(0, 0, -0.38, f.len, H, -0.22), box(0, 0, 0.22, f.len, H, 0.38), box(f.len - 0.16, 0, -0.38, f.len, H, 0.38));
+      break;
+  }
+  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))!;
+  if (f.side === "back") {
+    g.rotateY(Math.PI / 2); // +x → -z
+    g.translate(f.along, 0, 0);
+  } else if (f.side === "left") {
+    g.rotateY(Math.PI);
+    g.translate(0, 0, f.along);
+  } else {
+    g.translate(w, 0, f.along);
+  }
+  return g;
+}
+
 /** Geometry for a part at rotation 0, occupying x∈[0,w], z∈[0,d], y∈[0,h*PLATE]. */
 export function partGeometry(def: PartDef): THREE.BufferGeometry {
   const cached = geometryCache.get(def.id);
@@ -155,6 +227,29 @@ export function partGeometry(def: PartDef): THREE.BufferGeometry {
         tooth.translate(0.5, H + 0.15, 1.1);
       }
       pieces.push(tooth.toNonIndexed());
+      break;
+    }
+    case "ball-plate":
+    case "socket-plate":
+    case "clip-plate":
+    case "hinge-plate":
+    case "handle-plate":
+    case "ball-brick": {
+      pieces.push(box(0, 0, 0, w, H, d), ...studsOn(def, H));
+      for (const f of JOINTS[def.id] ?? []) pieces.push(jointFeature(f, w, H));
+      break;
+    }
+    case "bar-plate": {
+      // round plate on top with one stud, thin angled bar hanging down to the bottom
+      const top = new THREE.CylinderGeometry(0.49, 0.49, PLATE - GAP, 24);
+      top.translate(0.5, H - PLATE / 2 + GAP / 2, 0.5);
+      pieces.push(top.toNonIndexed(), ...studsOn(def, H));
+      const tilt = 0.25;
+      const len = (H - PLATE) / Math.cos(tilt);
+      const bar = new THREE.CylinderGeometry(0.07, 0.07, len, 10);
+      bar.rotateZ(tilt);
+      bar.translate(0.5 + (Math.sin(tilt) * len) / 2, GAP + ((H - PLATE) / 2), 0.5);
+      pieces.push(bar.toNonIndexed());
       break;
     }
   }
