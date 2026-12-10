@@ -1,5 +1,5 @@
 import { worldCells, worldPorts, type PartDef, type WorldPort } from "../catalog/parts";
-import { partDef, type BuildPart, type Step } from "./model";
+import { partDef, type BuildPart, type Pose, type Step } from "./model";
 import { snaps } from "./validate";
 
 export type SnapDir = "left" | "right" | "front" | "back" | "up" | "down";
@@ -56,6 +56,20 @@ function wording(a: WorldPort, name: string): string {
     case "bar": return `Hang the clip of the ${name} on this bar.`;
     default: return `Click the hinge together with the ${name}.`;
   }
+}
+
+/** One kid-friendly line per pose, naming the part that swings (`moving` from solvePoses). */
+export function poseNotes(parts: BuildPart[], poses: Pose[], moving: number[][]): string[] {
+  return poses.map(({ a, b, bend, turn }, k) => {
+    const part = moving[k]?.includes(a) ? a : b;
+    const def = partDef(parts[part]);
+    const name = `${parts[part].color.toLowerCase()} ${(def && jointLabel(def)) ?? "piece"}`;
+    const moves = [
+      bend ? `tip it ${bend > 0 ? "up" : "down"} ${Math.abs(bend)}°` : "",
+      turn ? `swing it ${turn > 0 ? "left" : "right"} ${Math.abs(turn)}°` : "",
+    ].filter(Boolean);
+    return `Bend the joint at the ${name}: ${moves.join(", then ") || "keep it straight"}.`;
+  });
 }
 
 /** Snap instructions for one step. A mate belongs to the step of the part placed later. */

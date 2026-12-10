@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import type { BuildPart } from "../geometry/model";
+import type { Mat4 } from "../geometry/pose";
 import { buildModelGroup, type PartStyle } from "./bricks";
 
 // One shared offscreen renderer for still pictures: part icons, step pictures for printing, thumbnails.
@@ -17,7 +18,7 @@ function getRenderer(): THREE.WebGLRenderer {
 
 export function snapshot(
   parts: BuildPart[],
-  opts: { width: number; height: number; styleOf?: (i: number) => PartStyle | "hidden"; frameParts?: BuildPart[]; background?: string | null; type?: "image/png" | "image/jpeg" },
+  opts: { width: number; height: number; styleOf?: (i: number) => PartStyle | "hidden"; frameParts?: BuildPart[]; transforms?: Mat4[]; background?: string | null; type?: "image/png" | "image/jpeg" },
 ): string {
   const r = getRenderer();
   r.setSize(opts.width, opts.height, false);
@@ -33,9 +34,9 @@ export function snapshot(
 
   // Frame on the whole model (frameParts) so every step picture uses the same camera.
   const frame = opts.frameParts ?? parts;
-  const group = buildModelGroup(frame, opts.styleOf);
+  const group = buildModelGroup(frame, opts.styleOf, opts.transforms);
   scene.add(group);
-  const box = new THREE.Box3().setFromObject(buildModelGroup(frame));
+  const box = new THREE.Box3().setFromObject(buildModelGroup(frame, undefined, opts.transforms));
   const size = box.getSize(new THREE.Vector3());
   // Fit the camera to the real size of the model so small things still fill the picture.
   const radius = Math.max(size.length() / 2, 0.6);
@@ -60,6 +61,6 @@ export function partIcon(part: BuildPart, size = 160): string {
   return url;
 }
 
-export function thumbnail(parts: BuildPart[]): string {
-  return snapshot(parts, { width: 360, height: 270, background: "#eef6ff", type: "image/jpeg" });
+export function thumbnail(parts: BuildPart[], transforms?: Mat4[]): string {
+  return snapshot(parts, { width: 360, height: 270, transforms, background: "#eef6ff", type: "image/jpeg" });
 }

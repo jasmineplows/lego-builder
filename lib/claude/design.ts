@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { InventoryItem } from "../inventory/parse";
 import { SIZE_RANGES, type Build, type BuildDraft, type BuildPart } from "../geometry/model";
-import { validateBuild } from "../geometry/validate";
+import { validateBuild, validatePoses } from "../geometry/validate";
 import { planSteps } from "../geometry/steps";
 import { BUILD_SCHEMA, SYSTEM_PROMPT } from "./prompt";
 
@@ -30,6 +30,7 @@ const DraftSchema = z.object({
       rot: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
     }),
   ),
+  poses: z.array(z.object({ a: z.number(), b: z.number(), bend: z.number(), turn: z.number() })).default([]),
 });
 
 export function designParams(messages: Anthropic.Beta.BetaMessageParam[]): Anthropic.Beta.MessageCreateParamsNonStreaming {
@@ -74,7 +75,7 @@ export function checkReply(
   const parts = draft.parts.map((p) => ({ ...p, color: p.color.trim(), part: p.part.trim() })) as BuildPart[];
   const v = validateBuild(parts, { inventory: job.inventory, mode: job.mode, maxParts: Math.ceil(range.max * 1.15) });
   const tooFew = parts.length < Math.floor(range.min * 0.6) ? [`The model has only ${parts.length} parts; aim for ${range.min} to ${range.max}.`] : [];
-  const errors = [...v.errors, ...(v.ok ? tooFew : [])];
+  const errors = [...v.errors, ...(v.ok ? [...tooFew, ...validatePoses(parts, draft.poses, v)] : [])];
   if (errors.length > 0) return { kind: "fix", errors, parts: parts.length };
 
   return {
@@ -88,6 +89,7 @@ export function checkReply(
       parts,
       steps: planSteps(parts, v, range.perStep),
       shortfall: v.shortfall,
+      poses: draft.poses,
     },
   };
 }

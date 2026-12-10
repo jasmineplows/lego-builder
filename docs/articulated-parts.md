@@ -114,3 +114,22 @@ The tooth plates keep their old behaviour (no joint space), so existing builds a
 | 30383 Hinge plate 1x2 with finger on top | 2x1x1 | (0,0) only (LDraw: one stud at x=-10) | finger rises above cell (1,0); no port |
 
 Still dropped: 44301b, 67696, 48169, 48171 (reasons above) and 98313 (mechanical arm: no studs, and its rod hole and hand clip sit at odd angles in the LDraw file, so it can't be placed on the grid honestly).
+
+# Posing (build straight, then bend)
+
+Every part is placed straight on the grid and checked exactly as above. A build's optional `poses` list then bends snapped pairs: `{ "a": i, "b": j, "bend": deg, "turn": deg }`, whole degrees (lib/geometry/pose.ts).
+
+| joint | parts | bend | turn |
+|---|---|---|---|
+| ball + socket | 14417, 22890, 14419 with 14704, 14418, 14419 | -60..60 | -60..60 |
+| finger hinge | 44567b with 50340 | -90..90 | 0 |
+| clip + bar | 60470b, 11476, 63868, 61252, 44861, 79987 with 48336, 2540, 60478 | -90..90 | 0 |
+
+57909b's big ball has no partner and 60897's vertical clip and 30383's top finger never mate on the grid, so they can't be posed.
+
+- Root: cutting the posed mate must split the model in two (otherwise "both sides are also joined elsewhere"). The side with more parts stays still; on a tie, the side with #0 stays. The other side turns as one rigid piece.
+- Pivot: the shared port centre for ball/socket and hinges; the bar's port for clip + bar (the bar is the real axis, the clip sits up to 0.25 plate off it).
+- Direction d (horizontal, toward the moving side): the staying part's port facing, or minus the moving part's facing when the staying port faces up (clips on top).
+- Bend turns about d × up, so bend > 0 lifts the moving side. For hinges and clips d × up is always the hinge/bar axis on the grid (asserted). Turn (ball joints only) turns about the vertical, counter-clockwise seen from above, applied after the bend.
+- Poses compose outward from the root: a part's transform is the product of the rotations of every posed joint between it and the root. After posing, each pair's ports are as far apart as when straight (asserted; 0 for ball and hinge).
+- After posing, the checker tests each body voxel centre of a part against the voxels of every differently posed segment, ignoring the two parts of each posed joint, and checks nothing goes below the table. It is conservative: overlaps shallower than about half a voxel, and joint-space (feature) voxels, are not checked.
