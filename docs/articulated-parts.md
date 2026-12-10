@@ -41,3 +41,76 @@ Our catalog rotation-0 convention is used below. "Sticks out" = how far the join
 ## Known limitation
 
 The joint feature sticks out past the footprint and the validator ignores it (like the tooth plates). Nothing stops a model from putting another part into that space until PR 2 adds keep-out/mating rules. The prompt tells Claude to keep that side free.
+
+# Snapping (PR 2): ports, mates and joint space
+
+All numbers come from the official LDraw files (primitive placements: `joint8ball.dat` / `joint8socket1.dat` origin = ball centre; `clip5/6/13.dat` origin = bar centre; `phandle*` + `4-4cyl*` = handle bar; `clh6.dat` / `clh10.dat` = hinge pivot, both placed 2 LDU below the plate top).
+Coordinates are at rotation 0 in the part's own frame: x and z in studs from the part's min corner (can be negative = outside the footprint), y in plates from the part's bottom. They rotate with `rot` exactly like footprint cells: a point (px, pz) becomes rot 90: (d - pz, px); rot 180: (w - px, d - pz); rot 270: (pz, w - px). Facing/axis directions rotate the same way (back = -z turns into right = +x at rot 90).
+
+## Ports
+
+| id | port type | centre (x, y, z) | facing | axis |
+|---|---|---|---|---|
+| 14417 | towball | (1, 0.5, -0.5) | back | - |
+| 22890 | towball | (2.5, 0.5, 0.5) | right | - |
+| 14419 | towball | (-0.5, 0.5, 0.5) | left | - |
+| 14419 | towsocket | (2.5, 0.5, 0.5) | right | - |
+| 14418 | towsocket | (2.5, 0.5, 0.5) | right | - |
+| 14704 | towsocket | (1, 0.5, -0.5) | back | - |
+| 57909b | bigball (Technic-size ball, no matching socket in the catalog yet) | (3, 1.75, 1) | right | - |
+| 60470b | clip x2 | (0.5, 1, -0.5) and (1.5, 1, -0.5) | back | x |
+| 11476 | clip | (1, 1, -0.5) | back | x |
+| 63868 | clip | (2.5, 1, 0.5) | right | z |
+| 61252 | clip | (0.5, 1, -0.5) | back | x |
+| 60897 | clip (vertical) | (0.5, 0.5, -0.5) | back | y |
+| 44861 | clip on top | (1.5, 1.75, 0.5) | up | z |
+| 79987 | clip on top x2 | (0.5, 1.75, 0.5) and (2.5, 1.75, 0.5) | up | z |
+| 48336 | bar (clip can sit at 3 spots between the posts) | (0.5, 0.75, -0.5), (1, 0.75, -0.5), (1.5, 0.75, -0.5) | back | x |
+| 2540 | bar (only the middle spot is clear of the posts) | (1, 0.75, -0.5) | back | x |
+| 60478 | bar | (2.5, 0.75, 0.5) | right | z |
+| 44567b | finger1 (single hinge finger) | (1, 0.75, -0.5) | back | x |
+| 50340 | finger2 (dual hinge finger) | (1, 0.75, -0.5) | back | x |
+
+65578's bar is angled 45 degrees (LDraw `4-4cyli` with a diagonal matrix), so it can't line up with a clip on the grid: no port. 30383's top finger turns around a different axis to 50340's side fingers, so it can't mate on the grid either: no port (it is still a useful spike).
+
+## Mate rules (world space, after rotation)
+
+- towball + towsocket: centres equal (within 0.01) and facings opposite. Faces end up exactly 1 stud apart at the same height, which is the real towball-in-socket spacing (ball centre 1 stud from the ball plate's centre line, socket centre 0.5 stud past the socket plate's end).
+- finger1 + finger2: centres equal (within 0.01), axes parallel, facings opposite. Same 1-stud gap; the single finger sits between the two fingers (7-tooth and 9-tooth hinges click together).
+- clip + bar: axes parallel, horizontal distance between the clip centre and a bar spot at most 0.1 stud on each of x and z, vertical distance at most 0.25 plate. Clips turn around the bar, so a 2 LDU height difference (side clip at the plate top vs handle bar 2 LDU below the top) is taken up by a tiny tilt in real life. Facing does not matter for clip + bar.
+- bigball: no partner yet. Nothing else mates.
+
+A mate makes a link that counts for the single-connected-piece check exactly like a stud link (it is not a press-down/press-up link).
+
+## Joint space (feature voxels)
+
+Each joint part also fills these voxels (rotation-0 cells [x, z] relative to the min corner, dy = plate levels relative to the part's y). Another part's body in any of them is an overlap error. Two parts' joint voxels may only share a voxel when those two parts are mated to each other. Joint voxels outside the building area or below y=0 are ignored.
+
+| id | cells | dy |
+|---|---|---|
+| 14417, 14704 | (0,-1), (1,-1) | -1, 0, 1 |
+| 22890, 14418 | (2,0) | -1, 0, 1 |
+| 14419 | (-1,0), (2,0) | -1, 0, 1 |
+| 60470b, 11476 | (0,-1), (1,-1) | -1, 0, 1 |
+| 61252 | (0,-1) | -1, 0, 1 |
+| 60897 | (0,-1) | 0 |
+| 63868 | (2,0) | -1, 0, 1 |
+| 44861 | (1,0) | 1, 2 |
+| 79987 | (0,0), (2,0) | 1, 2 |
+| 30383 | (1,0) | 1, 2 |
+| 48336, 2540, 44567b, 50340 | (0,-1), (1,-1) | 0, 1 |
+| 60478 | (2,0) | 0, 1 |
+| 57909b | (2,0), (2,1), (3,0), (3,1) | 0, 1, 2, 3 |
+| 65578 | (-1,0) | 0 |
+
+The tooth plates keep their old behaviour (no joint space), so existing builds are unaffected.
+
+## Parts added back in PR 2
+
+| id | footprint | top studs (cells) | notes |
+|---|---|---|---|
+| 44861 Plate 1x2 with clip on top | 2x1x1 | (0,0) only (LDraw: one stud at x=-10) | clip above cell (1,0), see ports |
+| 79987 Plate 1x3 with 2 clips on top | 3x1x1 | (1,0) only (LDraw: one stud at the centre) | clips above cells (0,0) and (2,0) |
+| 30383 Hinge plate 1x2 with finger on top | 2x1x1 | (0,0) only (LDraw: one stud at x=-10) | finger rises above cell (1,0); no port |
+
+Still dropped: 44301b, 67696, 48169, 48171 (reasons above) and 98313 (mechanical arm: no studs, and its rod hole and hand clip sit at odd angles in the LDraw file, so it can't be placed on the grid honestly).

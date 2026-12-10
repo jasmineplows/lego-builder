@@ -49,7 +49,7 @@ function studsOn(def: PartDef, topY: number, hollow = false): THREE.BufferGeomet
 }
 
 // Joint features of the articulated parts: which side they stick out of, where along that edge, and how far (studs).
-type Joint = { type: "ball" | "socket" | "clip" | "finger" | "handle"; side: "back" | "left" | "right"; along: number; len: number };
+type Joint = { type: "ball" | "socket" | "clip" | "finger" | "handle"; side: "back" | "left" | "right" | "top"; along: number; len: number };
 const JOINTS: Record<string, Joint[]> = {
   "14417": [{ type: "ball", side: "back", along: 1, len: 0.9 }],
   "14418": [{ type: "socket", side: "right", along: 0.5, len: 0.75 }],
@@ -67,10 +67,31 @@ const JOINTS: Record<string, Joint[]> = {
   "48336": [{ type: "handle", side: "back", along: 1, len: 0.8 }],
   "2540": [{ type: "handle", side: "back", along: 1, len: 0.8 }],
   "60478": [{ type: "handle", side: "right", along: 0.5, len: 0.8 }],
+  // features rising above the top surface (len = height above the top, in world units)
+  "44861": [{ type: "clip", side: "top", along: 1.5, len: 0.5 }],
+  "79987": [{ type: "clip", side: "top", along: 0.5, len: 0.5 }, { type: "clip", side: "top", along: 2.5, len: 0.5 }],
+  "30383": [{ type: "finger", side: "top", along: 1.5, len: 0.56 }],
 };
+
+/** A clip or finger standing on the top surface, centred over a cell (d = 1). */
+function topFeature(f: Joint, H: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const x0 = f.along - 0.5;
+  if (f.type === "clip") {
+    // short post plus an open ring whose axis runs along z
+    parts.push(box(x0 + 0.38, H, 0.3, x0 + 0.62, H + f.len - 0.2, 0.7));
+    const ring = new THREE.TorusGeometry(0.2, 0.07, 8, 24);
+    ring.translate(f.along, H + f.len - 0.2, 0.5);
+    parts.push(ring.toNonIndexed());
+  } else {
+    parts.push(box(x0 + 0.25, H, 0.2, x0 + 0.75, H + f.len, 0.8));
+  }
+  return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))!;
+}
 
 /** One joint feature. Built pointing along +x from the origin (symmetric in z), then turned onto its side. */
 function jointFeature(f: Joint, w: number, H: number): THREE.BufferGeometry {
+  if (f.side === "top") return topFeature(f, H);
   const parts: THREE.BufferGeometry[] = [];
   const yc = H / 2;
   const slab = (x0: number, x1: number, half: number, y0 = 0, y1 = H) => parts.push(box(x0, y0, -half, x1, y1, half));

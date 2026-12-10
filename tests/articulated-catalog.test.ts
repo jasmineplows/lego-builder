@@ -44,7 +44,7 @@ const SPECS: Spec[] = [
 ];
 
 // Parts that were deliberately NOT added in this PR (geometry cannot be modelled honestly yet).
-const DROPPED = ["44861", "79987", "30383", "44301b", "67696", "48169", "48171", "98313"];
+const DROPPED = ["44301b", "67696", "48169", "48171", "98313"]; // 44861, 79987, 30383 came back in PR 2 (see snapping.test.ts)
 
 const studCount = (s: unknown, w: number, d: number) => (s === "all" ? w * d : s === "none" ? 0 : (s as unknown[]).length);
 
