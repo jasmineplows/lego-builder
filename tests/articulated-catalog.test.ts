@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { findPart } from "../lib/catalog/parts";
 import { parseInventoryRows, parseInventoryText, usableItems } from "../lib/inventory/parse";
 import { PLATE, partGeometry } from "../lib/render/bricks";
-import { SYSTEM_PROMPT } from "../lib/claude/prompt";
+import { jointSection } from "../lib/claude/prompt";
 import { catalogForPrompt } from "../lib/catalog/parts";
 
 // Footprints and features verified against the official LDraw part files
@@ -100,16 +100,15 @@ describe("articulated catalog entries", () => {
   });
 });
 
-describe("system prompt", () => {
-  it("has a short paragraph about joint pieces", () => {
-    expect(SYSTEM_PROMPT).toMatch(/neck/i);
-    expect(SYSTEM_PROMPT).toMatch(/tail/i);
-    expect(SYSTEM_PROMPT).toMatch(/ball/i);
-    expect(SYSTEM_PROMPT).toMatch(/clip/i);
-    // text outside the catalog was 4713 chars; the paragraph may add at most 900
-    const outside = SYSTEM_PROMPT.length - catalogForPrompt().length;
-    expect(outside).toBeGreaterThan(4713 + 100);
-    expect(outside).toBeLessThanOrEqual(4713 + 900);
+describe("joint text in the request (moved out of the system prompt in PR 4)", () => {
+  it("has a short paragraph about joint pieces for an inventory that owns them", () => {
+    const owned = parseInventoryText(readFileSync(new URL("./fixtures/articulated.tsv", import.meta.url), "utf8")).items;
+    const section = jointSection(owned);
+    expect(section).toMatch(/neck/i);
+    expect(section).toMatch(/tail/i);
+    expect(section).toMatch(/ball/i);
+    expect(section).toMatch(/clip/i);
+    expect(section).toMatch(/snap/i);
   });
 });
 

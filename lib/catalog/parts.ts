@@ -154,7 +154,7 @@ export const PARTS: PartDef[] = [
   jp("48336", "Plate, Modified 1 x 2 with Side Handle (Closed Ends)", "handle-plate", 2, 1, 1, "all", `handle sticks out of the ${BACK}, about 0.8 stud`),
   jp("2540", "Plate, Modified 1 x 2 with Side Handle (Free Ends)", "handle-plate", 2, 1, 1, "all", `handle sticks out of the ${BACK}, about 0.8 stud`),
   jp("60478", "Plate, Modified 1 x 2 with Handle on End", "handle-plate", 2, 1, 1, "all", "handle sticks out of the right end (right, +x), about 0.8 stud"),
-  { id: "65578", name: "Bar, Angled, with 1 x 1 Round Plate on End", kind: "bar-plate", w: 1, d: 1, h: 3, topStuds: "all", bottom: "none", note: "one stud on top; a thin bar hangs down inside the footprint column" },
+  { id: "65578", name: "Bar, Angled, with 1 x 1 Round Plate on End", kind: "bar-plate", w: 1, d: 1, h: 3, topStuds: "all", bottom: "none", note: "thin bar hangs down inside its column" },
   // Joint pieces with the feature on top: the clip/finger rises about 2 plates above the top surface.
   jp("44861", "Plate, Modified 1 x 2 with Clip on Top", "clip-plate", 2, 1, 1, [[0, 0]], "clip rises above cell (1,0), no stud there"),
   jp("79987", "Plate, Modified 1 x 3 with 2 Clips on Top", "clip-plate", 3, 1, 1, [[1, 0]], "clips rise above cells (0,0) and (2,0), no studs there"),
@@ -314,21 +314,34 @@ const PORT_NAME: Record<PortType, string> = {
 };
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
-/** One-line description of each part for the Claude prompt. */
-export function catalogForPrompt(ids?: Set<string>): string {
-  return PARTS.filter((p) => !ids || ids.has(p.id))
+/** A joint part has snap points or joint space. Tooth plates are not joints. */
+export const isJointPart = (p: PartDef): boolean => !!(p.ports || p.features);
+
+const shortName = (n: string, joint: boolean) =>
+  (joint ? n.replace(/^(Plate|Brick), Modified [\d x]+ with /, "$1 w/ ") : n)
+    .replace(/ x /g, "x").replace(", Modified", " mod").replace(/ with /g, " w/ ");
+const cellList = (cs: Cell[]) => cs.map(([x, z]) => `(${x},${z})`).join(",");
+
+/**
+ * Compact one-line description of each part for the Claude prompt:
+ * `id: name WxDxH` (studs along x, along z, height in plates at rot 0), then notes only when not the default
+ * (default = studs on every top cell, every bottom cell accepts studs).
+ * `scope`: "all" (default), "plain" (non-joint parts only) or "joint" (joint parts only).
+ */
+export function catalogForPrompt(ids?: Set<string>, scope: "all" | "plain" | "joint" = "all"): string {
+  return PARTS.filter((p) => (!ids || ids.has(p.id)) && (scope === "all" || isJointPart(p) === (scope === "joint")))
     .map((p) => {
-      const joint = !!(p.ports || p.features);
-      const studs =
-        p.topStuds === "all" ? "studs on top" : p.topStuds === "none" ? "smooth top (nothing attaches on top)"
-        : joint ? `studs only on cells ${p.topStuds.map(([x, z]) => `(${x},${z})`).join(",")} at rot 0`
-        : `studs only on back row (z=0 at rot 0)`;
+      const joint = isJointPart(p);
+      const top =
+        p.topStuds === "all" ? "" : p.topStuds === "none" ? " top:smooth"
+        : joint ? ` studs only ${cellList(p.topStuds)}` : " top:back row";
+      const bottom = p.bottom === "all" ? "" : p.bottom === "none" ? " bottom:none" : " bottom:back row";
+      const shape = p.cells ? ` L:${cellList(p.cells)}` : "";
+      const tooth = p.kind === "tooth-plate" ? " tooth sticks out" : "";
       const ports = p.ports?.length
-        ? `. Joints at rot 0, (x, y plates, z) from the min corner: ${p.ports.map((q) => `${PORT_NAME[q.type]} at (${q.at.map(fmt).join(", ")}) facing ${q.facing}`).join("; ")}`
-        : "";
-      const bottom = p.bottom === "all" ? "" : p.bottom === "none" ? ", nothing attaches below" : ", only back row (z=0) attaches below";
-      const shape = p.cells ? ", L-shaped: cells (0,0),(1,0),(0,1)" : "";
-      return `${p.id}: ${p.name}, w=${p.w} d=${p.d} h=${p.h} plates, ${studs}${bottom}${shape}${p.note ? `. ${p.note}` : ""}${ports}`;
+        ? ` ${p.ports.map((q) => `${PORT_NAME[q.type]}@(${q.at.map(fmt).join(",")})${q.facing}`).join("; ")}`
+        : p.note ? ` ${p.note.replace(/ at rot 0; keep that side free.*$/, "")}` : "";
+      return `${p.id}: ${shortName(p.name, joint)} ${p.w}x${p.d}x${p.h}${top}${bottom}${shape}${tooth}${ports}`;
     })
     .join("\n");
 }
