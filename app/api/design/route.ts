@@ -11,9 +11,8 @@ export const maxDuration = 300;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request: Request) {
-  const body = (await request.json().catch(() => ({}))) as { request?: string; size?: string; mode?: string; email?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { request?: string; mode?: string; email?: unknown };
   const idea = (body.request ?? "").trim().slice(0, 300);
-  const size = (["S", "M", "L"].includes(body.size ?? "") ? body.size : "S") as Build["size"];
   const mode = (body.mode === "dream" ? "dream" : "mine") as Build["mode"];
   const email = typeof body.email === "string" ? body.email.trim() : "";
   if (!idea) return Response.json({ error: "Tell me what to build!" }, { status: 400 });
@@ -28,7 +27,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "I don't know your bricks yet! Ask a grown-up to add your inventory first." }, { status: 400 });
   }
 
-  const job: Job = { id: randomUUID(), status: "queued", request: idea, size, mode, email, inventory, seq: 1, createdAt: Date.now() };
+  const job: Job = { id: randomUUID(), status: "queued", request: idea, size: "M", mode, email, inventory, seq: 1, createdAt: Date.now() };
   await saveJob(job);
   try {
     await enqueueTick({ id: job.id, seq: job.seq, delaySeconds: 0 }, appUrlFor(request));
