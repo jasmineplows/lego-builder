@@ -1,21 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { xlsxToRows } from "@/lib/inventory/xlsx";
 import { parseInventoryRows, parseInventoryText, type InventoryItem } from "@/lib/inventory/parse";
 
 async function fileToRows(file: File): Promise<string[][] | string> {
   if (/\.xlsx$/i.test(file.name)) {
-    const ExcelJS = (await import("exceljs")).default;
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(await file.arrayBuffer());
-    const sheet = wb.worksheets[0];
-    const rows: string[][] = [];
-    sheet.eachRow({ includeEmpty: false }, (row) => {
-      const cells: string[] = [];
-      for (let c = 1; c <= sheet.columnCount; c++) cells.push(row.getCell(c).text ?? "");
-      rows.push(cells);
-    });
-    return rows;
+    return xlsxToRows(await file.arrayBuffer());
   }
   return file.text();
 }
