@@ -53,7 +53,7 @@ describe("why no joint pieces were used: the nudge is sent for these ideas, so m
     for (const idea of ideas) {
       const last = ask(idea, "L").trim().split("\n").pop()!;
       expect(last).toMatch(/MUST/);
-      expect(last).toMatch(/at least 2/);
+      expect(last).toMatch(/at least 10/);
       expect(last).toMatch(/snapped/i);
     }
   });

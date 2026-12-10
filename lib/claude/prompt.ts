@@ -117,14 +117,18 @@ function pairsLine(items: InventoryItem[]): string {
 }
 
 /** Joint-piece help for the request: only for joint pieces he owns ("" if none). `idea` picks the firm or soft last line. */
-export function jointSection(items: InventoryItem[], idea?: string): string {
+export function jointSection(items: InventoryItem[], idea?: string, size?: Build["size"]): string {
   const ids = ownedJointIds(items);
   if (ids.size === 0) return "";
   const pairs = pairsLine(items);
-  const last =
-    pairs && (idea === undefined || JOINT_IDEA.test(idea))
-      ? "MUST: use at least 2 snapped joint pairs (ball+socket, clip+bar or hinge), each pair's two halves snapped together as the neck/tail/arm/leg joints. Build each half on its own plates."
-      : "Optional: use a snapped joint pair where it fits.";
+  const firm = pairs && (idea === undefined || JOINT_IDEA.test(idea));
+  const large = firm && size === "L";
+  const template = large
+    ? `\nTemplate: build like the 193-part "Forest Fang Dragon", posed after building. Body core ~30 (stacked bricks with ball bricks and ball plates in its sides as hip, neck and tail attachment points); 4 jointed legs ~10 each (socket plate on the hip ball, upper leg, knee ball+socket, lower leg, claw foot); neck ~20 as 3 segments (socket plate, plates and slope, ball plate for the next socket); head ~30 (slopes, horns, tooth plates, eyes); tail ~35 as 4 segments ending in a curved slope; 2 wings ~25 (socket plate on a back ball, plate spine, leaf pieces). Build a creature the same way; for a mech: torso core, jointed arms (shoulder, elbow), jointed legs (hip, knee).`
+    : "";
+  const last = firm
+    ? `MUST: use at least ${large ? 10 : 2} snapped joint pairs (ball+socket, clip+bar or hinge), each pair's two halves snapped together as the neck/tail/arm/leg joints. Build each half on its own plates.`
+    : "Optional: use a snapped joint pair where it fits.";
   const example =
     BALLS.some((b) => ids.has(b)) && SOCKETS.some((s) => ids.has(s))
       ? `\nGeometry illustration only, use his parts/colors:${JOINT_EXAMPLE.map((p) => JSON.stringify(p)).join(",")}. The ball faces back (-z), the socket faces front, 1 stud gap, each half on its own 2x2 plate: they snap.`
@@ -132,15 +136,15 @@ export function jointSection(items: InventoryItem[], idea?: string): string {
   return `
 
 Joint pieces he owns: ball meets socket, clip meets handle bar, 1-finger meets 2-finger hinge (use a pair only when he owns both halves). Put the two joint points (name@(x,y,z) from the min corner at rot 0, then the side it sticks out; rot turns it) at the same spot; ball/socket and hinges face each other, 1 stud gap, same y. A snap counts as a connection. A joint's space is solid: keep the side it sticks out free.
-${catalogForPrompt(ids, "joint")}${pairs ? `\n${pairs}` : ""}${example}
+${catalogForPrompt(ids, "joint")}${pairs ? `\n${pairs}` : ""}${example}${template}
 ${last}`;
 }
 
-/** Part-count range shown in the prompt only. Large is capped lower than SIZE_RANGES to keep generation inside the time limit. */
+/** Part-count range shown in the prompt only. Large is capped lower than SIZE_RANGES to keep generation inside the time limit; sized like the 193-part dragon template. */
 const PROMPT_RANGE: Record<Build["size"], { min: number; max: number }> = {
   S: { min: SIZE_RANGES.S.min, max: SIZE_RANGES.S.max },
   M: { min: SIZE_RANGES.M.min, max: SIZE_RANGES.M.max },
-  L: { min: 80, max: 150 },
+  L: { min: 150, max: 200 },
 };
 
 export function requestMessage(opts: {
@@ -160,8 +164,8 @@ ${inventoryForPrompt(opts.items) || "(empty)"}
 
 He wants to build: "${opts.request.replace(/"/g, "'").slice(0, 300)}"
 
-Size: ${sizeWord}, between ${r.min} and ${r.max} parts${opts.size === "L" ? " (fewer, bigger parts are welcome)" : ""}.
-${rules}${jointSection(opts.items, opts.request)}`;
+Size: ${sizeWord}, between ${r.min} and ${r.max} parts${opts.size === "L" ? " (a big detailed model near the top of the range, about 190 parts)" : ""}.
+${rules}${jointSection(opts.items, opts.request, opts.size)}`;
 }
 
 export function repairMessage(errors: string[], attempt: number, maxAttempts: number): string {
