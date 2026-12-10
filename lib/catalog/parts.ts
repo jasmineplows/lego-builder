@@ -18,7 +18,14 @@ export type PartKind =
   | "round-tile"
   | "cone"
   | "baseplate"
-  | "tooth-plate";
+  | "tooth-plate"
+  | "ball-plate"
+  | "socket-plate"
+  | "clip-plate"
+  | "hinge-plate"
+  | "handle-plate"
+  | "ball-brick"
+  | "bar-plate";
 
 export type Cell = [number, number]; // [x, z] within the footprint at rotation 0
 
@@ -33,6 +40,7 @@ export type PartDef = {
   topStuds: "all" | "none" | Cell[];
   bottom: "all" | "none" | Cell[]; // cells that accept a stud from below
   aliases?: string[];
+  note?: string; // extra text for the Claude prompt (which side a joint feature sticks out)
 };
 
 const rect = (w: number, d: number): Cell[] => {
@@ -55,6 +63,13 @@ const tile = (id: string, w: number, d: number, aliases: string[] = []): PartDef
 const slope = (id: string, name: string, w: number, d: number, aliases: string[] = []): PartDef => ({
   id, name, kind: "slope", w, d, h: 3, topStuds: row(w, 0), bottom: "all", aliases,
 });
+
+const KEEP = "keep that side free of other parts; rot turns it with the part";
+const BACK = "back (z=0 side, toward -z)";
+const jp = (
+  id: string, name: string, kind: PartKind, w: number, d: number, h: number,
+  topStuds: PartDef["topStuds"], note: string, aliases: string[] = [],
+): PartDef => ({ id, name, kind, w, d, h, topStuds, bottom: "all", aliases, note: `${note} at rot 0; ${KEEP}` });
 
 const L_CELLS: Cell[] = [[0, 0], [1, 0], [0, 1]];
 
@@ -113,6 +128,25 @@ export const PARTS: PartDef[] = [
   // Plates with teeth: good for dragons and monsters. The tooth sticks out past the footprint.
   { id: "15070", name: "Plate, Modified 1 x 1 with Tooth Vertical", kind: "tooth-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
   { id: "49668", name: "Plate, Modified 1 x 1 with Tooth Horizontal", kind: "tooth-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
+
+  // Articulated joint pieces. The joint feature sticks out past the footprint (see docs/articulated-parts.md).
+  jp("14417", "Plate, Modified 1 x 2 with Ball on Back Side", "ball-plate", 2, 1, 1, "all", `ball sticks out of the ${BACK}, about 1 stud, centered`),
+  jp("14418", "Plate, Modified 1 x 2 with Socket on Right End", "socket-plate", 2, 1, 1, "none", "ball socket sticks out of the right end (right, +x), about 0.75 stud"),
+  jp("14704", "Plate, Modified 1 x 2 with Socket on Back Side", "socket-plate", 2, 1, 1, "all", `ball socket sticks out of the ${BACK}, about 0.75 stud`),
+  jp("22890", "Plate, Modified 1 x 2 with Ball on Right End", "ball-plate", 2, 1, 1, "all", "ball sticks out of the right end (right, +x), about 1 stud"),
+  jp("14419", "Plate, Modified 1 x 2 with Socket (Right) and Ball (Left)", "socket-plate", 2, 1, 1, "none", "ball sticks out of the left end (left, -x) and a socket out of the right end (right, +x), about 1 stud each"),
+  jp("60470b", "Plate, Modified 1 x 2 with 2 Clips", "clip-plate", 2, 1, 1, "all", `two clips, one at each end, stick out of the ${BACK}, about 1.2 studs`),
+  jp("11476", "Plate, Modified 1 x 2 with Clip on Side", "clip-plate", 2, 1, 1, "all", `clip sticks out of the ${BACK}, about 1.2 studs`),
+  jp("63868", "Plate, Modified 1 x 2 with Clip on End", "clip-plate", 2, 1, 1, "all", "clip sticks out of the right end (right, +x), about 1.2 studs"),
+  jp("61252", "Plate, Modified 1 x 1 with Horizontal Clip", "clip-plate", 1, 1, 1, "all", `clip sticks out of the ${BACK}, about 1.2 studs`),
+  jp("60897", "Plate, Modified 1 x 1 with Vertical Clip", "clip-plate", 1, 1, 1, "all", `clip sticks out of the ${BACK}, about 1.2 studs`),
+  jp("44567b", "Hinge Plate 1 x 2 with 1 Finger on Side", "hinge-plate", 2, 1, 1, "all", `hinge finger sticks out of the ${BACK}, about 1.3 studs`),
+  jp("50340", "Hinge Plate 1 x 2 with 2 Fingers on Side", "hinge-plate", 2, 1, 1, "all", `two hinge fingers stick out of the ${BACK}, about 1.3 studs`),
+  jp("57909b", "Brick, Modified 2 x 2 with Ball Joint", "ball-brick", 2, 2, 3, "all", "ball on a neck sticks out of the right side (right, +x), about 1.6 studs, at mid height", ["57909", "57909a"]),
+  jp("48336", "Plate, Modified 1 x 2 with Side Handle (Closed Ends)", "handle-plate", 2, 1, 1, "all", `handle sticks out of the ${BACK}, about 0.8 stud`),
+  jp("2540", "Plate, Modified 1 x 2 with Side Handle (Free Ends)", "handle-plate", 2, 1, 1, "all", `handle sticks out of the ${BACK}, about 0.8 stud`),
+  jp("60478", "Plate, Modified 1 x 2 with Handle on End", "handle-plate", 2, 1, 1, "all", "handle sticks out of the right end (right, +x), about 0.8 stud"),
+  { id: "65578", name: "Bar, Angled, with 1 x 1 Round Plate on End", kind: "bar-plate", w: 1, d: 1, h: 3, topStuds: "all", bottom: "none", note: "one stud on top; a thin bar hangs down inside the footprint column" },
 ];
 
 const BY_ID = new Map<string, PartDef>();
@@ -195,7 +229,7 @@ export function catalogForPrompt(ids?: Set<string>): string {
         p.topStuds === "all" ? "studs on top" : p.topStuds === "none" ? "smooth top (nothing attaches on top)" : `studs only on back row (z=0 at rot 0)`;
       const bottom = p.bottom === "all" ? "" : p.bottom === "none" ? ", nothing attaches below" : ", only back row (z=0) attaches below";
       const shape = p.cells ? ", L-shaped: cells (0,0),(1,0),(0,1)" : "";
-      return `${p.id}: ${p.name}, w=${p.w} d=${p.d} h=${p.h} plates, ${studs}${bottom}${shape}`;
+      return `${p.id}: ${p.name}, w=${p.w} d=${p.d} h=${p.h} plates, ${studs}${bottom}${shape}${p.note ? `. ${p.note}` : ""}`;
     })
     .join("\n");
 }
