@@ -60,7 +60,7 @@ Leave `FAMILY_PASSCODE` empty to skip the passcode while trying it out.
    - `FAMILY_PASSCODE`: the passcode the family types once per device (use a few words, not 4 digits)
    - `SESSION_SECRET`: any long random string
    - `DAILY_BUILD_LIMIT` (optional, default 20): the most new designs per day, to protect your API credits
-   - the QStash, Resend and `APP_URL` settings from **Background builds** below
+   - the QStash, Gmail and `APP_URL` settings from **Background builds** below
 5. Redeploy, then open the site, type the passcode, go to **Grown-ups** and upload the inventory.
 
 ## Background builds
@@ -71,8 +71,9 @@ send fix rounds and save the finished build. Each call is short, so it fits Verc
 
 - **QStash** (console.upstash.com → QStash, free tier: 1,000 messages a day): copy `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` and `QSTASH_NEXT_SIGNING_KEY`.
   `/api/jobs/tick` skips the family passcode and checks the QStash signature instead.
-- **Resend** (resend.com): set `RESEND_API_KEY`. The default sender `onboarding@resend.dev` can only email your own Resend address.
-  To email anyone else, verify a domain and set `RESEND_FROM`, e.g. `Brick Buddy <builds@yourdomain.com>`. Without a key, no email is sent, but the status page still works.
+- **Gmail**: `GMAIL_USER` is the Gmail address that sends the emails (e.g. `jasmineplows@gmail.com`).
+  `GMAIL_APP_PASSWORD` is a Google App Password (the Google account needs 2-Step Verification; create one at myaccount.google.com/apppasswords).
+  Gmail limits how many emails a day a personal account can send. Without both settings, no email is sent, but the status page still works.
 - **`APP_URL`**: the site's public address, e.g. `https://brick-buddy.vercel.app`. Email links and QStash calls use it.
   Set it in production. QStash can't reach preview deployments behind Vercel's Deployment Protection, and it can't reach `localhost`.
   So background builds don't run with `npm run dev` unless `APP_URL` points at a public tunnel.
