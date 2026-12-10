@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { findPart } from "@/lib/catalog/parts";
 import type { BuildPart } from "@/lib/geometry/model";
+import { jointLabel } from "@/lib/geometry/snapnotes";
 import { partIcon } from "@/lib/render/snapshot";
 
-export type PartGroup = { part: BuildPart; count: number; name: string };
+export type PartGroup = { part: BuildPart; count: number; name: string; joint: string | null };
 
 export function groupParts(parts: BuildPart[]): PartGroup[] {
   const map = new Map<string, PartGroup>();
@@ -13,7 +14,10 @@ export function groupParts(parts: BuildPart[]): PartGroup[] {
     const key = `${p.part}|${p.color}`;
     const g = map.get(key);
     if (g) g.count++;
-    else map.set(key, { part: p, count: 1, name: findPart(p.part)?.name ?? p.part });
+    else {
+      const def = findPart(p.part);
+      map.set(key, { part: p, count: 1, name: def?.name ?? p.part, joint: def ? jointLabel(def) : null });
+    }
   }
   return [...map.values()];
 }
@@ -50,6 +54,7 @@ export default function PartsCallout({ parts, title = "You need:", large = true 
               <div className="leading-tight">
                 <div className={`${large ? "text-3xl" : "text-xl"} font-black`}>×{g.count}</div>
                 <div className="text-xs text-slate-600 max-w-28">{g.part.color} {g.name}</div>
+                {g.joint && <div className="text-xs font-bold text-brick-blue">🔗 {g.joint}</div>}
               </div>
             </li>
           );
