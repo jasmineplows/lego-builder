@@ -16,6 +16,8 @@ type Props = {
   styleKey?: string | number;
   /** Indexes of parts that should drop in with a little animation. */
   dropIn?: number[];
+  /** Parts that snap onto a partner: they slide in along -vec instead of dropping, with a sideways arrow. */
+  snaps?: { part: number; vec: [number, number, number] }[];
   autoRotate?: boolean;
   className?: string;
   onCanvas?: (canvas: HTMLCanvasElement) => void;
@@ -23,30 +25,67 @@ type Props = {
 
 const RESUME_AFTER_MS = 3500;
 
-function Model({ parts, styleOf, styleKey, dropIn }: Pick<Props, "parts" | "styleOf" | "styleKey" | "dropIn">) {
+const MAX_SIDE_ARROWS = 3;
+const SLIDE_DISTANCE = 1.6;
+
+function ArrowMeshes() {
+  return (
+    <>
+      <mesh position={[0, 0.35, 0]} rotation={[Math.PI, 0, 0]}>
+        <coneGeometry args={[0.45, 0.7, 24]} />
+        <meshStandardMaterial color="#ff7a00" emissive="#ff7a00" emissiveIntensity={0.35} roughness={0.4} />
+      </mesh>
+      <mesh position={[0, 1.1, 0]}>
+        <cylinderGeometry args={[0.17, 0.17, 0.8, 16]} />
+        <meshStandardMaterial color="#ff7a00" emissive="#ff7a00" emissiveIntensity={0.35} roughness={0.4} />
+      </mesh>
+    </>
+  );
+}
+
+type Moving = { obj: THREE.Object3D; base: THREE.Vector3; off: THREE.Vector3 };
+
+function Model({ parts, styleOf, styleKey, dropIn, snaps }: Pick<Props, "parts" | "styleOf" | "styleKey" | "dropIn" | "snaps">) {
   const group = useMemo(
     () => buildModelGroup(parts, styleOf),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [parts, styleKey],
   );
   // Parts in the current step drop in from above. Animated through a ref so React state is untouched.
-  const drop = useRef<{ start: number; objs: { obj: THREE.Object3D; y: number }[] }>({ start: 0, objs: [] });
+  const drop = useRef<{ start: number; objs: Moving[] }>({ start: 0, objs: [] });
   const arrow = useRef<THREE.Group>(null);
   const arrowBase = useRef<THREE.Vector3 | null>(null);
+  const sideRefs = useRef<(THREE.Group | null)[]>([]);
+  const sideArrows = useRef<{ tip: THREE.Vector3; vec: THREE.Vector3 }[]>([]);
   useEffect(() => {
     const set = new Set(dropIn ?? []);
-    const objs: { obj: THREE.Object3D; y: number }[] = [];
-    const box = new THREE.Box3();
+    const snapOf = new Map((snaps ?? []).map((x) => [x.part, x.vec]));
+    const objs: Moving[] = [];
+    const box = new THREE.Box3(); // parts that drop from above (they get the down arrow)
+    const side: { tip: THREE.Vector3; vec: THREE.Vector3 }[] = [];
     group.updateMatrixWorld(true);
     group.children[0]?.children.forEach((o) => {
-      if (set.has(o.userData.partIndex)) {
-        objs.push({ obj: o, y: o.position.y });
+      const v = snapOf.get(o.userData.partIndex);
+      if (!set.has(o.userData.partIndex)) return;
+      const base = o.position.clone();
+      if (v) {
+        const vec = new THREE.Vector3(...v);
+        objs.push({ obj: o, base, off: vec.clone().multiplyScalar(-SLIDE_DISTANCE) });
+        if (side.length < MAX_SIDE_ARROWS) {
+          const b = new THREE.Box3().setFromObject(o);
+          const half = b.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+          const reach = Math.abs(vec.x) * half.x + Math.abs(vec.y) * half.y + Math.abs(vec.z) * half.z;
+          side.push({ tip: b.getCenter(new THREE.Vector3()).addScaledVector(vec, -(reach + 0.25)), vec });
+        }
+      } else {
+        objs.push({ obj: o, base, off: new THREE.Vector3(0, 2.2, 0) });
         box.expandByObject(o);
       }
     });
     drop.current = { start: performance.now(), objs };
-    arrowBase.current = objs.length ? new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y + 0.6, (box.min.z + box.max.z) / 2) : null;
-  }, [group, dropIn]);
+    arrowBase.current = box.isEmpty() ? null : new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y + 0.6, (box.min.z + box.max.z) / 2);
+    sideArrows.current = side;
+  }, [group, dropIn, snaps]);
 
   useFrame(({ clock }) => {
     // Pulse the outline of the new pieces so they're easy to spot.
@@ -57,11 +96,20 @@ function Model({ parts, styleOf, styleKey, dropIn }: Pick<Props, "parts" | "styl
       a.visible = !!base;
       if (base) a.position.set(base.x, base.y + 0.35 + 0.35 * Math.abs(Math.sin(clock.elapsedTime * 3)), base.z);
     }
+    const down = new THREE.Vector3(0, -1, 0);
+    sideRefs.current.forEach((g, k) => {
+      const s = sideArrows.current[k];
+      if (!g) return;
+      g.visible = !!s;
+      if (!s) return;
+      g.quaternion.setFromUnitVectors(down, s.vec);
+      g.position.copy(s.tip).addScaledVector(s.vec, -0.35 * Math.abs(Math.sin(clock.elapsedTime * 3)));
+    });
     const { start, objs } = drop.current;
     if (!objs.length) return;
     const t = Math.min(1, (performance.now() - start) / 650);
     const ease = 1 - Math.pow(1 - t, 3);
-    for (const { obj, y } of objs) obj.position.setY(y + (1 - ease) * 2.2);
+    for (const { obj, base, off } of objs) obj.position.copy(base).addScaledVector(off, 1 - ease);
     if (t >= 1) drop.current = { start, objs: [] };
   });
 
@@ -70,15 +118,14 @@ function Model({ parts, styleOf, styleKey, dropIn }: Pick<Props, "parts" | "styl
       <primitive object={group} />
       {/* A chunky orange arrow pointing down at where the new pieces go. */}
       <group ref={arrow} visible={false}>
-        <mesh position={[0, 0.35, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.45, 0.7, 24]} />
-          <meshStandardMaterial color="#ff7a00" emissive="#ff7a00" emissiveIntensity={0.35} roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 1.1, 0]}>
-          <cylinderGeometry args={[0.17, 0.17, 0.8, 16]} />
-          <meshStandardMaterial color="#ff7a00" emissive="#ff7a00" emissiveIntensity={0.35} roughness={0.4} />
-        </mesh>
+        <ArrowMeshes />
       </group>
+      {/* Sideways arrows behind snapped pieces, pointing at the joint. */}
+      {Array.from({ length: MAX_SIDE_ARROWS }, (_, k) => (
+        <group key={k} ref={(g) => { sideRefs.current[k] = g; }} visible={false}>
+          <ArrowMeshes />
+        </group>
+      ))}
     </>
   );
 }
@@ -133,7 +180,7 @@ function Controls({ autoRotate, height }: { autoRotate: boolean; height: number 
   );
 }
 
-export default function BrickViewer({ parts, styleOf, styleKey, dropIn, autoRotate = true, className, onCanvas }: Props) {
+export default function BrickViewer({ parts, styleOf, styleKey, dropIn, snaps, autoRotate = true, className, onCanvas }: Props) {
   const radius = useMemo(() => modelRadius(parts), [parts]);
   const height = useMemo(() => {
     const g = buildModelGroup(parts);
@@ -154,7 +201,7 @@ export default function BrickViewer({ parts, styleOf, styleKey, dropIn, autoRota
         <hemisphereLight args={["#ffffff", "#b9c7d6", 1.1]} />
         <directionalLight position={[12, 20, 10]} intensity={1.6} castShadow shadow-mapSize={[2048, 2048]} />
         <directionalLight position={[-10, 8, -6]} intensity={0.5} />
-        <Model parts={parts} styleOf={styleOf} styleKey={styleKey} dropIn={dropIn} />
+        <Model parts={parts} styleOf={styleOf} styleKey={styleKey} dropIn={dropIn} snaps={snaps} />
         <ContactShadows position={[0, -0.01, 0]} scale={radius * 4} blur={2.2} opacity={0.35} far={radius * 2} />
         <CameraFit radius={radius} />
         <Controls autoRotate={autoRotate} height={height} />

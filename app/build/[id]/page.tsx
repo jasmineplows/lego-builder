@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import BrickViewer from "@/components/ViewerClient";
 import PartsCallout from "@/components/PartsCallout";
 import type { Build } from "@/lib/geometry/model";
+import { snapNotes } from "@/lib/geometry/snapnotes";
+import { validateBuild } from "@/lib/geometry/validate";
 import { thumbnail } from "@/lib/render/snapshot";
 
 export default function BuildPage() {
@@ -41,6 +43,17 @@ export default function BuildPage() {
     build?.steps.forEach((s, k) => s.parts.forEach((i) => m.set(i, k)));
     return m;
   }, [build]);
+
+  // Mates are not stored in builds: recompute them here (cheap, and works for old builds).
+  const mates = useMemo(
+    () => (build ? validateBuild(build.parts, { inventory: [], mode: "dream" }).mates : []),
+    [build],
+  );
+  const notes = useMemo(
+    () => (build && step >= 0 && step < n ? snapNotes(build.parts, mates, build.steps, step) : []),
+    [build, mates, step, n],
+  );
+  const snaps = useMemo(() => notes.map((x) => ({ part: x.part, vec: x.vec })), [notes]);
 
   const styleOf = useCallback(
     (i: number) => {
@@ -137,10 +150,18 @@ export default function BuildPage() {
           styleOf={styleOf}
           styleKey={step}
           dropIn={build.steps[step].parts}
+          snaps={snaps}
           className="h-[52vh] min-h-72 w-full overflow-hidden rounded-3xl bg-white shadow-sm"
         />
         <div className="card">
           <PartsCallout parts={current} />
+          {notes.length > 0 && (
+            <ul className="mt-4 flex flex-col gap-2">
+              {notes.map((x, k) => (
+                <li key={k} className="text-xl font-bold leading-snug">🔗 {x.text}</li>
+              ))}
+            </ul>
+          )}
           <p className="mt-4 text-slate-600">The bright new pieces show where they go. Spin the model to see them from every side!</p>
         </div>
       </div>

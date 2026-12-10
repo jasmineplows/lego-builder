@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { snapNotes } from "@/lib/geometry/snapnotes";
+import { validateBuild } from "@/lib/geometry/validate";
 import PartsCallout from "@/components/PartsCallout";
 import type { Build } from "@/lib/geometry/model";
 import { snapshot } from "@/lib/render/snapshot";
@@ -54,6 +56,11 @@ export default function PrintPage() {
     return () => clearTimeout(timer);
   }, [build]);
 
+  const mates = useMemo(
+    () => (build ? validateBuild(build.parts, { inventory: [], mode: "dream" }).mates : []),
+    [build],
+  );
+
   if (!build) return <p className="p-8">Loading…</p>;
   const ready = images.length === build.steps.length;
 
@@ -85,6 +92,9 @@ export default function PrintPage() {
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brick-yellow text-2xl font-black">{k + 1}</div>
               <PartsCallout parts={s.parts.map((i) => build.parts[i])} title="" large={false} />
             </div>
+            {snapNotes(build.parts, mates, build.steps, k).map((x, j) => (
+              <p key={j} className="mt-1 text-sm">🔗 {x.text}</p>
+            ))}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {images[k] ? <img src={images[k]} alt={`Step ${k + 1}`} className="mt-2 w-full" /> : <div className="mt-2 aspect-[10/7] bg-slate-50" />}
           </section>

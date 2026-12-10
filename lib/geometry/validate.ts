@@ -28,7 +28,7 @@ const k3 = (x: number, y: number, z: number) => `${x},${y},${z}`;
 const OPPOSITE: Record<string, string> = { back: "front", front: "back", left: "right", right: "left" };
 
 /** Do two world ports snap together? (rules: docs/articulated-parts.md) */
-function snaps(a: WorldPort, b: WorldPort): boolean {
+export function snaps(a: WorldPort, b: WorldPort): boolean {
   const [ax, ay, az] = a.world;
   const [bx, by, bz] = b.world;
   const same = Math.abs(ax - bx) <= 0.01 && Math.abs(ay - by) <= 0.01 && Math.abs(az - bz) <= 0.01;
@@ -46,7 +46,7 @@ function jointName(def: PartDef, cx: number): string {
     case "socket-plate": return def.id === "14419" && cx < 0 ? "ball" : "socket";
     case "clip-plate": return "clip";
     case "handle-plate": return "handle bar";
-    case "hinge-plate": return def.id === "30383" ? "finger on top" : "hinge finger";
+    case "hinge-plate": return def.id === "30383" ? "finger on top" : def.id === "50340" ? "2-finger hinge" : "1-finger hinge";
     default: return "spike";
   }
 }
@@ -55,7 +55,8 @@ const SNAPS_ONLY: Record<string, string> = {
   socket: "a socket snaps only onto a ball facing it",
   clip: "a clip snaps only onto a handle bar",
   "handle bar": "a handle bar takes only a clip",
-  "hinge finger": "a 1-finger hinge snaps only into a 2-finger hinge facing it",
+  "1-finger hinge": "a 1-finger hinge needs a 2-finger hinge facing it",
+  "2-finger hinge": "a 2-finger hinge needs a 1-finger hinge facing it",
 };
 
 export function validateBuild(parts: BuildPart[], opts: ValidateOptions): ValidationResult {
