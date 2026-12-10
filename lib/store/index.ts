@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Inventory } from "../inventory/parse";
 import type { Build } from "../geometry/model";
+import type { Job } from "../jobs/tick";
 
 // Storage: Upstash Redis in production (Vercel Marketplace sets the env vars),
 // a local JSON folder for development when no Redis is configured.
@@ -78,6 +79,7 @@ const K = {
   buildIndex: "bb:builds",
   build: (id: string) => `bb:build:${id}`,
   daily: (day: string) => `bb:daily:${day}`,
+  job: (id: string) => `bb:job:${id}`,
 };
 
 export async function getInventory(): Promise<Inventory | null> {
@@ -118,4 +120,12 @@ export async function deleteBuild(id: string): Promise<void> {
 export async function countDesignToday(): Promise<number> {
   const day = new Date().toISOString().slice(0, 10);
   return getStore().incr(K.daily(day), 60 * 60 * 36);
+}
+
+export async function getJob(id: string): Promise<Job | null> {
+  return getStore().get<Job>(K.job(id));
+}
+
+export async function saveJob(job: Job): Promise<void> {
+  await getStore().set(K.job(job.id), job);
 }

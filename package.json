@@ -14,6 +14,7 @@
     "@anthropic-ai/sdk": "^1.19.0",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@upstash/qstash": "^2.13.0",
     "@upstash/redis": "^1.41.1",
     "exceljs": "^4.4.0",
     "next": "16.5.1",
