@@ -6,7 +6,7 @@ import { validateBuild } from "../geometry/validate";
 import { planSteps } from "../geometry/steps";
 import { BUILD_SCHEMA, SYSTEM_PROMPT } from "./prompt";
 
-const MODEL ="claude-opus-5-5";
+const MODEL = "claude-opus-5-5";
 export const MAX_ATTEMPTS = 4; // first design + up to 3 fix rounds
 
 export const KID_MESSAGES = {
