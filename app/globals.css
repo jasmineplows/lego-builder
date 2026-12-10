@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-brick-red: #e3000b;
+  --color-brick-yellow: #ffcf00;
+  --color-brick-blue: #006cb7;
+  --color-brick-green: #00852b;
+  --color-sky: #eef6ff;
+}
+
+body {
+  background: var(--color-sky);
+  color: #1d2733;
+}
+
+.kid-button {
+  @apply rounded-3xl px-6 py-4 text-xl font-extrabold shadow-[0_6px_0_rgba(0,0,0,0.25)] transition active:translate-y-1 active:shadow-[0_2px_0_rgba(0,0,0,0.25)] disabled:opacity-50;
+}
+
+.card {
+  @apply rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5;
+}
+
+@keyframes stack {
+  0% { transform: translateY(-60px); opacity: 0; }
+  30% { transform: translateY(0); opacity: 1; }
+  85% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(0); opacity: 0; }
+}
+.stack-brick { animation: stack 2.4s ease-out infinite; }
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  .print-step { break-inside: avoid; }
+}

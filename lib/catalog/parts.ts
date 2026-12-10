@@ -1,0 +1,201 @@
+// Catalog of parts the builder knows the exact shape of.
+//
+// Grid conventions (used everywhere: validator, steps, renderer, Claude prompt):
+//   x = studs to the right, z = studs toward the viewer, y = plate heights up (1 brick = 3 plates).
+//   A part's position is the minimum corner of its footprint; its bottom sits at y.
+//   At rotation 0 a part is `w` studs along x and `d` studs along z.
+//   Slopes at rotation 0 have their high side at the back (z = 0 row) and slope down toward +z.
+
+export type PartKind =
+  | "brick"
+  | "plate"
+  | "tile"
+  | "slope"
+  | "inverted-slope"
+  | "curved-slope"
+  | "round-brick"
+  | "round-plate"
+  | "round-tile"
+  | "cone"
+  | "baseplate"
+  | "tooth-plate";
+
+export type Cell = [number, number]; // [x, z] within the footprint at rotation 0
+
+export type PartDef = {
+  id: string; // canonical BrickLink design id
+  name: string;
+  kind: PartKind;
+  w: number;
+  d: number;
+  h: number; // height in plates
+  cells?: Cell[]; // occupied footprint cells; default = full w×d rectangle
+  topStuds: "all" | "none" | Cell[];
+  bottom: "all" | "none" | Cell[]; // cells that accept a stud from below
+  aliases?: string[];
+};
+
+const rect = (w: number, d: number): Cell[] => {
+  const out: Cell[] = [];
+  for (let x = 0; x < w; x++) for (let z = 0; z < d; z++) out.push([x, z]);
+  return out;
+};
+const row = (w: number, z: number): Cell[] => Array.from({ length: w }, (_, x) => [x, z] as Cell);
+
+const brick = (id: string, w: number, d: number, aliases: string[] = []): PartDef => ({
+  id, name: `Brick ${Math.min(w, d)} x ${Math.max(w, d)}`, kind: "brick", w, d, h: 3, topStuds: "all", bottom: "all", aliases,
+});
+const plate = (id: string, w: number, d: number, aliases: string[] = []): PartDef => ({
+  id, name: `Plate ${Math.min(w, d)} x ${Math.max(w, d)}`, kind: "plate", w, d, h: 1, topStuds: "all", bottom: "all", aliases,
+});
+const tile = (id: string, w: number, d: number, aliases: string[] = []): PartDef => ({
+  id, name: `Tile ${Math.min(w, d)} x ${Math.max(w, d)}`, kind: "tile", w, d, h: 1, topStuds: "none", bottom: "all", aliases,
+});
+// Regular slope: w wide (x), d deep (z); studs on the back row only.
+const slope = (id: string, name: string, w: number, d: number, aliases: string[] = []): PartDef => ({
+  id, name, kind: "slope", w, d, h: 3, topStuds: row(w, 0), bottom: "all", aliases,
+});
+
+const L_CELLS: Cell[] = [[0, 0], [1, 0], [0, 1]];
+
+export const PARTS: PartDef[] = [
+  // Bricks
+  brick("3005", 1, 1), brick("3004", 2, 1), brick("3622", 3, 1), brick("3010", 4, 1),
+  brick("3009", 6, 1), brick("3008", 8, 1), brick("3003", 2, 2), brick("3002", 3, 2),
+  brick("3001", 4, 2), brick("2456", 6, 2, ["44237"]), brick("3007", 8, 2), brick("3006", 10, 2),
+  brick("2465", 16, 1), brick("6112", 12, 1),
+  { id: "2357", name: "Brick 2 x 2 Corner", kind: "brick", w: 2, d: 2, h: 3, cells: L_CELLS, topStuds: L_CELLS, bottom: L_CELLS },
+
+  // Plates
+  plate("3024", 1, 1), plate("3023", 2, 1), plate("3623", 3, 1), plate("3710", 4, 1),
+  plate("3666", 6, 1), plate("3460", 8, 1), plate("4477", 10, 1), plate("60479", 12, 1),
+  plate("3022", 2, 2), plate("3021", 3, 2), plate("3020", 4, 2), plate("3795", 6, 2),
+  plate("3034", 8, 2), plate("3832", 10, 2), plate("2445", 12, 2), plate("3031", 4, 4),
+  plate("3032", 6, 4), plate("3035", 8, 4), plate("3030", 10, 4), plate("3029", 12, 4),
+  plate("3958", 6, 6), plate("3036", 8, 6), plate("3033", 10, 6), plate("41539", 8, 8),
+  { id: "2420", name: "Plate 2 x 2 Corner", kind: "plate", w: 2, d: 2, h: 1, cells: L_CELLS, topStuds: L_CELLS, bottom: L_CELLS },
+
+  // Baseplates (drawn thin, but take one plate of grid height)
+  { id: "3811", name: "Baseplate 32 x 32", kind: "baseplate", w: 32, d: 32, h: 1, topStuds: "all", bottom: "none" },
+  { id: "3867", name: "Baseplate 16 x 16", kind: "baseplate", w: 16, d: 16, h: 1, topStuds: "all", bottom: "none" },
+  { id: "3857", name: "Baseplate 16 x 32", kind: "baseplate", w: 32, d: 16, h: 1, topStuds: "all", bottom: "none" },
+
+  // Tiles
+  tile("3070b", 1, 1, ["3070"]), tile("3069b", 2, 1, ["3069"]), tile("63864", 3, 1),
+  tile("2431", 4, 1), tile("6636", 6, 1), tile("4162", 8, 1),
+  tile("3068b", 2, 2, ["3068"]), tile("26603", 3, 2), tile("87079", 4, 2),
+  tile("1751", 3, 3), tile("6881", 4, 4),
+
+  // Slopes
+  slope("3040", "Slope 45 2 x 1", 1, 2, ["3040b"]),
+  slope("3039", "Slope 45 2 x 2", 2, 2),
+  slope("3038", "Slope 45 2 x 3", 3, 2),
+  slope("3037", "Slope 45 2 x 4", 4, 2),
+  slope("3298", "Slope 33 3 x 2", 2, 3),
+  slope("4286", "Slope 33 3 x 1", 1, 3),
+  { ...slope("60481", "Slope 65 2 x 1 x 2", 1, 2), h: 6 },
+  { id: "3665", name: "Slope, Inverted 45 2 x 1", kind: "inverted-slope", w: 1, d: 2, h: 3, topStuds: "all", bottom: row(1, 0) },
+  { id: "3660", name: "Slope, Inverted 45 2 x 2", kind: "inverted-slope", w: 2, d: 2, h: 3, topStuds: "all", bottom: row(2, 0) },
+  { id: "54200", name: "Slope 30 1 x 1 x 2/3 (Cheese)", kind: "curved-slope", w: 1, d: 1, h: 2, topStuds: "none", bottom: "all", aliases: ["50746"] },
+  { id: "11477", name: "Slope, Curved 2 x 1 x 2/3", kind: "curved-slope", w: 1, d: 2, h: 2, topStuds: "none", bottom: "all" },
+  { id: "15068", name: "Slope, Curved 2 x 2 x 2/3", kind: "curved-slope", w: 2, d: 2, h: 2, topStuds: "none", bottom: "all" },
+  { id: "93273", name: "Slope, Curved 4 x 1 x 2/3 Double", kind: "curved-slope", w: 4, d: 1, h: 2, topStuds: "none", bottom: "all" },
+
+  // Round
+  { id: "3062b", name: "Brick, Round 1 x 1", kind: "round-brick", w: 1, d: 1, h: 3, topStuds: "all", bottom: "all", aliases: ["3062", "3062a"] },
+  { id: "3941", name: "Brick, Round 2 x 2", kind: "round-brick", w: 2, d: 2, h: 3, topStuds: "all", bottom: "all", aliases: ["6116", "92947"] },
+  { id: "4073", name: "Plate, Round 1 x 1", kind: "round-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all", aliases: ["6141"] },
+  { id: "4032", name: "Plate, Round 2 x 2", kind: "round-plate", w: 2, d: 2, h: 1, topStuds: "all", bottom: "all", aliases: ["4032a", "4032b"] },
+  { id: "98138", name: "Tile, Round 1 x 1", kind: "round-tile", w: 1, d: 1, h: 1, topStuds: "none", bottom: "all" },
+  { id: "14769", name: "Tile, Round 2 x 2", kind: "round-tile", w: 2, d: 2, h: 1, topStuds: "none", bottom: "all" },
+  { id: "4589", name: "Cone 1 x 1", kind: "cone", w: 1, d: 1, h: 3, topStuds: "all", bottom: "all", aliases: ["4589b", "59900"] },
+
+  // Plates with teeth: good for dragons and monsters. The tooth sticks out past the footprint.
+  { id: "15070", name: "Plate, Modified 1 x 1 with Tooth Vertical", kind: "tooth-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
+  { id: "49668", name: "Plate, Modified 1 x 1 with Tooth Horizontal", kind: "tooth-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
+];
+
+const BY_ID = new Map<string, PartDef>();
+for (const p of PARTS) {
+  BY_ID.set(p.id.toLowerCase(), p);
+  for (const a of p.aliases ?? []) BY_ID.set(a.toLowerCase(), p);
+}
+
+/** Split a raw part number like "'3069bpr0123" into its base design and print/pattern suffix. */
+export function splitPartNo(raw: string): { clean: string; base: string; printed: boolean } {
+  const clean = raw.trim().replace(/^['‘’"]+/, "").replace(/["]+$/, "").toLowerCase();
+  const m = clean.match(/^(\d+[a-z]?)((?:pr|pat|ps|px|pb|p)\d.*)?$/);
+  if (!m) return { clean, base: clean, printed: false };
+  return { clean, base: m[1], printed: !!m[2] };
+}
+
+export function findPart(partNo: string): PartDef | undefined {
+  const { clean, base } = splitPartNo(partNo);
+  return BY_ID.get(clean) ?? BY_ID.get(base) ?? BY_ID.get(base.replace(/[a-z]$/, ""));
+}
+
+// ---------- Geometry helpers in world space ----------
+
+export type Rotation = 0 | 90 | 180 | 270;
+
+function rotateCell([cx, cz]: Cell, w: number, d: number, rot: Rotation): Cell {
+  switch (rot) {
+    case 0:
+      return [cx, cz];
+    case 90: // quarter turn clockwise seen from above: back row becomes the right column
+      return [d - 1 - cz, cx];
+    case 180:
+      return [w - 1 - cx, d - 1 - cz];
+    case 270:
+      return [cz, w - 1 - cx];
+  }
+}
+
+export function footprintSize(p: PartDef, rot: Rotation): { sx: number; sz: number } {
+  return rot === 90 || rot === 270 ? { sx: p.d, sz: p.w } : { sx: p.w, sz: p.d };
+}
+
+function cellsOf(p: PartDef, which: "all" | "none" | Cell[] | undefined, full: Cell[]): Cell[] {
+  if (which === "none") return [];
+  if (which === "all" || which === undefined) return full;
+  return which;
+}
+
+export type Placement = { x: number; y: number; z: number; rot: Rotation };
+
+export function worldCells(p: PartDef, pl: Placement): Cell[] {
+  const full = p.cells ?? rect(p.w, p.d);
+  return full.map((c) => {
+    const [rx, rz] = rotateCell(c, p.w, p.d, pl.rot);
+    return [pl.x + rx, pl.z + rz] as Cell;
+  });
+}
+
+export function worldTopStuds(p: PartDef, pl: Placement): Cell[] {
+  const full = p.cells ?? rect(p.w, p.d);
+  return cellsOf(p, p.topStuds, full).map((c) => {
+    const [rx, rz] = rotateCell(c, p.w, p.d, pl.rot);
+    return [pl.x + rx, pl.z + rz] as Cell;
+  });
+}
+
+export function worldBottom(p: PartDef, pl: Placement): Cell[] {
+  const full = p.cells ?? rect(p.w, p.d);
+  return cellsOf(p, p.bottom, full).map((c) => {
+    const [rx, rz] = rotateCell(c, p.w, p.d, pl.rot);
+    return [pl.x + rx, pl.z + rz] as Cell;
+  });
+}
+
+/** One-line description of each part for the Claude prompt. */
+export function catalogForPrompt(ids?: Set<string>): string {
+  return PARTS.filter((p) => !ids || ids.has(p.id))
+    .map((p) => {
+      const studs =
+        p.topStuds === "all" ? "studs on top" : p.topStuds === "none" ? "smooth top (nothing attaches on top)" : `studs only on back row (z=0 at rot 0)`;
+      const bottom = p.bottom === "all" ? "" : p.bottom === "none" ? ", nothing attaches below" : ", only back row (z=0) attaches below";
+      const shape = p.cells ? ", L-shaped: cells (0,0),(1,0),(0,1)" : "";
+      return `${p.id}: ${p.name}, w=${p.w} d=${p.d} h=${p.h} plates, ${studs}${bottom}${shape}`;
+    })
+    .join("\n");
+}
