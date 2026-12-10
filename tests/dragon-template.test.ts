@@ -37,6 +37,16 @@ describe("Large builds use the Forest Fang Dragon as their template", () => {
     expect(r).toMatch(/segment/i);
   });
 
+  it("a Large dragon request gives shape guidance so it doesn't come out flat", () => {
+    const r = ask(dragon, "L");
+    expect(r).toMatch(/body 4-6 studs wide/i);
+    expect(r).toMatch(/legs[^\n]{0,40}lift the body[^\n]{0,30}off the ground/i);
+    expect(r).toMatch(/neck[^\n]{0,20}rises up/i);
+    expect(r).toMatch(/jaw, horns and teeth/i);
+    expect(r).toMatch(/wings spread wide/i);
+    for (const size of ["S", "M"] as const) expect(ask(dragon, size)).not.toMatch(/studs wide|spread wide/i);
+  });
+
   it("Large creatures and mechs must use plenty of snapped joint pairs", () => {
     for (const idea of [dragon, mech]) {
       const last = ask(idea, "L").trim().split("\n").pop()!;
