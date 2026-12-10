@@ -104,7 +104,8 @@ function jointFeature(f: Joint, w: number, H: number): THREE.BufferGeometry {
   switch (f.type) {
     case "ball": {
       // centred on the joint point (len out), so posing turns it in place
-      const [r, neckR] = H > 0.5 ? [0.3, 0.1] : [0.2, 0.18];
+      const r = 0.3;
+      const neckR = H > 0.5 ? 0.1 : 0.18;
       const neck = new THREE.CylinderGeometry(neckR, neckR, f.len, 12);
       neck.rotateZ(Math.PI / 2);
       neck.translate(f.len / 2, yc, 0);
@@ -116,7 +117,7 @@ function jointFeature(f: Joint, w: number, H: number): THREE.BufferGeometry {
     case "socket": {
       // a chunky cup around the ball, centred on the joint point (len out), open away from the plate
       slab(0, f.len, 0.2);
-      const cup = new THREE.SphereGeometry(0.34, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.7);
+      const cup = new THREE.SphereGeometry(0.36, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.7);
       cup.rotateZ(Math.PI / 2);
       cup.translate(f.len, yc, 0);
       parts.push(cup.toNonIndexed());
