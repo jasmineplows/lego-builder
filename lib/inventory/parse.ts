@@ -103,6 +103,24 @@ function splitMergedColor(cell: string): { piece: string; color: string } | null
   return null;
 }
 
+function checkUsable(clean: string, printed: boolean, colorRaw: string) {
+  const colorDef = findColor(colorRaw);
+  const part = findPart(clean);
+  let usable = true;
+  let reason: string | undefined;
+  if (!part) {
+    usable = false;
+    reason = "special piece (not in the builder yet)";
+  } else if (!colorDef) {
+    usable = false;
+    reason = `unknown color "${colorRaw}"`;
+  } else if (printed && !(part.kind === "tile" || part.kind === "round-tile" || part.kind === "curved-slope" || part.kind === "slope")) {
+    usable = false;
+    reason = "printed piece";
+  }
+  return { part, colorDef, usable, reason };
+}
+
 // ---------- main ----------
 
 export function parseInventoryRows(rows: string[][]): ParseResult {
@@ -149,23 +167,9 @@ export function parseInventoryRows(rows: string[][]): ParseResult {
         colorRaw = split.color;
       }
     }
-    const colorDef = findColor(colorRaw);
-    const color = colorDef?.name ?? colorRaw;
     const { clean, printed } = splitPartNo(rawPart);
-    const part = findPart(clean);
-
-    let usable = true;
-    let reason: string | undefined;
-    if (!part) {
-      usable = false;
-      reason = "special piece (not in the builder yet)";
-    } else if (!colorDef) {
-      usable = false;
-      reason = `unknown color "${colorRaw}"`;
-    } else if (printed && !(part.kind === "tile" || part.kind === "round-tile" || part.kind === "curved-slope" || part.kind === "slope")) {
-      usable = false;
-      reason = "printed piece";
-    }
+    const { part, colorDef, usable, reason } = checkUsable(clean, printed, colorRaw);
+    const color = colorDef?.name ?? colorRaw;
 
     const key = `${clean}|${color}`;
     const existing = merged.get(key);
@@ -196,5 +200,10 @@ export function parseInventoryText(text: string): ParseResult {
 }
 
 export function usableItems(inv: Inventory | null): InventoryItem[] {
-  return (inv?.items ?? []).filter((i) => i.usable && i.qty > 0);
+  return (inv?.items ?? [])
+    .map((i) => {
+      const { part, usable, reason } = checkUsable(i.partNo, i.printed, i.color);
+      return { ...i, catalogId: part?.id ?? null, usable, reason };
+    })
+    .filter((i) => i.usable && i.qty > 0);
 }
