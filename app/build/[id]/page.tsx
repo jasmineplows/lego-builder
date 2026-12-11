@@ -167,7 +167,19 @@ export default function BuildPage() {
       <div className="flex items-center gap-3">
         <button onClick={() => setStep(-1)} className="rounded-2xl bg-white px-3 py-2 font-bold shadow-sm">✕</button>
         <div className="flex-1">
-          <div className="text-2xl font-black">Step {step + 1} of {n}</div>
+          <div className="flex items-center gap-2 text-2xl font-black">
+            <select
+              aria-label="Go to step"
+              value={step}
+              onChange={(e) => setStep(Number(e.target.value))}
+              className="rounded-2xl bg-white px-3 py-2 text-2xl font-black shadow-sm"
+            >
+              {build.steps.map((_, i) => (
+                <option key={i} value={i}>Step {i + 1}</option>
+              ))}
+            </select>
+            <span>of {n}</span>
+          </div>
           <div className="mt-1 h-3 w-full overflow-hidden rounded-full bg-white">
             <div className="h-full rounded-full bg-brick-green transition-all" style={{ width: `${((step + 1) / n) * 100}%` }} />
           </div>
