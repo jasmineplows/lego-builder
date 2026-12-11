@@ -42,6 +42,7 @@ async function main() {
       batches: client.beta.messages.batches,
       enqueue: async (t) => void pending.push(t),
       sendEmail: async (m) => console.log("email", JSON.stringify({ to: m.to, subject: m.subject, text: m.text })),
+      alertOutOfCredit: async () => console.log("out of credit"),
       render: renderViews,
       now: Date.now,
       appUrl: "http://localhost:3000",

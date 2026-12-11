@@ -93,6 +93,7 @@ const K = {
   build: (id: string) => `bb:build:${id}`,
   daily: (day: string) => `bb:daily:${day}`,
   job: (id: string) => `bb:job:${id}`,
+  creditAlert: "bb:credit-alert",
   feedbackIndex: "bb:feedback",
   feedback: (id: string) => `bb:feedback:${id}`,
 };
@@ -135,6 +136,11 @@ export async function deleteBuild(id: string): Promise<void> {
 export async function countDesignToday(): Promise<number> {
   const day = new Date().toISOString().slice(0, 10);
   return getStore().incr(K.daily(day), 60 * 60 * 36);
+}
+
+/** True only for the first out-of-credit alert in each 6-hour window. */
+export async function claimCreditAlert(): Promise<boolean> {
+  return (await getStore().incr(K.creditAlert, 60 * 60 * 6)) === 1;
 }
 
 export async function getJob(id: string): Promise<Job | null> {

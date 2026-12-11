@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Receiver } from "@upstash/qstash";
-import { getJob, saveBuild, saveJob } from "@/lib/store";
+import { claimCreditAlert, getJob, saveBuild, saveJob } from "@/lib/store";
+import { alertOutOfCredit } from "@/lib/jobs/credit";
 import { enqueueTick } from "@/lib/jobs/queue";
 import { sendEmail } from "@/lib/jobs/email";
 import { appUrlFor } from "@/lib/jobs/app-url";
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
         batches: client.beta.messages.batches,
         enqueue: (t) => enqueueTick(t, appUrl),
         sendEmail: (msg) => sendEmail(msg),
+        alertOutOfCredit: () => alertOutOfCredit({ claim: claimCreditAlert, sendEmail }),
         render: renderViews,
         now: Date.now,
         appUrl,
