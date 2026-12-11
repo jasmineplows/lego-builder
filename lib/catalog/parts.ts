@@ -89,6 +89,10 @@ export const PARTS: PartDef[] = [
   brick("3001", 4, 2), brick("2456", 6, 2, ["44237"]), brick("3007", 8, 2), brick("3006", 10, 2),
   brick("2465", 16, 1), brick("6112", 12, 1),
   { id: "2357", name: "Brick 2 x 2 Corner", kind: "brick", w: 2, d: 2, h: 3, cells: L_CELLS, topStuds: L_CELLS, bottom: L_CELLS },
+  { id: "3245", name: "Brick 1 x 2 x 2", kind: "brick", w: 2, d: 1, h: 6, topStuds: "all", bottom: "all" },
+  { id: "98283", name: "Brick 1 x 2 with Masonry Profile", kind: "brick", w: 2, d: 1, h: 3, topStuds: "all", bottom: "all" },
+  { id: "2454", name: "Brick 1 x 2 x 5", kind: "brick", w: 2, d: 1, h: 15, topStuds: "all", bottom: "all" },
+  { id: "37352", name: "Brick, Modified 1 x 2 with Curved Top", kind: "curved-slope", w: 2, d: 1, h: 3, topStuds: "none", bottom: "all" },
 
   // Plates
   plate("3024", 1, 1), plate("3023", 2, 1), plate("3623", 3, 1), plate("3710", 4, 1),
@@ -98,6 +102,9 @@ export const PARTS: PartDef[] = [
   plate("3032", 6, 4), plate("3035", 8, 4), plate("3030", 10, 4), plate("3029", 12, 4),
   plate("3958", 6, 6), plate("3036", 8, 6), plate("3033", 10, 6), plate("41539", 8, 8),
   { id: "2420", name: "Plate 2 x 2 Corner", kind: "plate", w: 2, d: 2, h: 1, cells: L_CELLS, topStuds: L_CELLS, bottom: L_CELLS },
+  { id: "35480", name: "Plate, Modified 1 x 2 Rounded with 2 Open Studs", kind: "plate", w: 2, d: 1, h: 1, topStuds: "all", bottom: "all" },
+  { id: "77850", name: "Plate, Modified 1 x 3 Rounded with 3 Open Studs", kind: "plate", w: 3, d: 1, h: 1, topStuds: "all", bottom: "all" },
+  { id: "33909", name: "Plate, Modified 2 x 2 with 2 Studs on One Edge", kind: "plate", w: 2, d: 2, h: 1, topStuds: row(2, 1), bottom: "all" },
 
   // Baseplates (drawn thin, but take one plate of grid height)
   { id: "3811", name: "Baseplate 32 x 32", kind: "baseplate", w: 32, d: 32, h: 1, topStuds: "all", bottom: "none" },
@@ -109,6 +116,11 @@ export const PARTS: PartDef[] = [
   tile("2431", 4, 1), tile("6636", 6, 1), tile("4162", 8, 1),
   tile("3068b", 2, 2, ["3068"]), tile("26603", 3, 2), tile("87079", 4, 2),
   tile("1751", 3, 3), tile("6881", 4, 4),
+  { ...tile("99563", 2, 1), name: "Tile, Modified 1 x 2 Ingot" },
+  { ...tile("1126", 2, 1), name: "Tile, Round 1 x 2 with Rounded Ends" },
+  { ...tile("25269", 1, 1), name: "Tile, Round 1 x 1 Quarter" },
+  { id: "14719", name: "Tile 2 x 2 Corner", kind: "tile", w: 2, d: 2, h: 1, cells: L_CELLS, topStuds: "none", bottom: L_CELLS },
+  { id: "22385", name: "Tile, Modified 2 x 3 Pentagonal", kind: "tile", w: 2, d: 3, h: 1, topStuds: "none", bottom: [[0, 1], [1, 1], [0, 2], [1, 2]] },
 
   // Slopes
   slope("3040", "Slope 45 2 x 1", 1, 2, ["3040b"]),
@@ -117,6 +129,12 @@ export const PARTS: PartDef[] = [
   slope("3037", "Slope 45 2 x 4", 4, 2),
   slope("3298", "Slope 33 3 x 2", 2, 3),
   slope("4286", "Slope 33 3 x 1", 1, 3),
+  slope("60477", "Slope 18 4 x 1", 1, 4),
+  { id: "85984", name: "Slope 30 1 x 2 x 2/3", kind: "curved-slope", w: 2, d: 1, h: 2, topStuds: "none", bottom: "all" },
+  { id: "22388", name: "Slope 50 1 x 1 x 2/3 Quadruple", kind: "curved-slope", w: 1, d: 1, h: 2, topStuds: "none", bottom: "all" },
+  { id: "50950", name: "Slope, Curved 3 x 1", kind: "curved-slope", w: 1, d: 3, h: 3, topStuds: "none", bottom: "all" },
+  { id: "24309", name: "Slope, Curved 3 x 2", kind: "curved-slope", w: 2, d: 3, h: 3, topStuds: "none", bottom: "all" },
+  { id: "11153", name: "Slope, Curved 4 x 1", kind: "curved-slope", w: 1, d: 4, h: 3, topStuds: "none", bottom: "all" },
   { ...slope("60481", "Slope 65 2 x 1 x 2", 1, 2), h: 6 },
   { id: "3665", name: "Slope, Inverted 45 2 x 1", kind: "inverted-slope", w: 1, d: 2, h: 3, topStuds: "all", bottom: row(1, 0) },
   { id: "3660", name: "Slope, Inverted 45 2 x 2", kind: "inverted-slope", w: 2, d: 2, h: 3, topStuds: "all", bottom: row(2, 0) },
@@ -130,6 +148,8 @@ export const PARTS: PartDef[] = [
   { id: "3941", name: "Brick, Round 2 x 2", kind: "round-brick", w: 2, d: 2, h: 3, topStuds: "all", bottom: "all", aliases: ["6116", "92947"] },
   { id: "4073", name: "Plate, Round 1 x 1", kind: "round-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all", aliases: ["6141"] },
   { id: "4032", name: "Plate, Round 2 x 2", kind: "round-plate", w: 2, d: 2, h: 1, topStuds: "all", bottom: "all", aliases: ["4032a", "4032b"] },
+  { id: "24866", name: "Plate, Round 1 x 1 with Flower Edge (5 Petals)", kind: "round-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
+  { id: "85861", name: "Plate, Round 1 x 1 with Open Stud", kind: "round-plate", w: 1, d: 1, h: 1, topStuds: "all", bottom: "all" },
   { id: "98138", name: "Tile, Round 1 x 1", kind: "round-tile", w: 1, d: 1, h: 1, topStuds: "none", bottom: "all" },
   { id: "14769", name: "Tile, Round 2 x 2", kind: "round-tile", w: 2, d: 2, h: 1, topStuds: "none", bottom: "all" },
   { id: "4589", name: "Cone 1 x 1", kind: "cone", w: 1, d: 1, h: 3, topStuds: "all", bottom: "all", aliases: ["4589b", "59900"] },
