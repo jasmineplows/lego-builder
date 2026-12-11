@@ -7,8 +7,8 @@ import BuildingAnimation from "@/components/BuildingAnimation";
 
 type JobStatus = { status: "queued" | "running" | "done" | "failed"; round: number; buildId?: string; message?: string; request: string; createdAt: number };
 
-// A job still "running" this long after it started has lost its ticks: the server gives up at 60 minutes.
-const STALE_MS = 65 * 60_000;
+// A job still "running" this long after it started has lost its ticks: the server gives up at 60 minutes, plus up to 48 hours waiting for Claude credit.
+const STALE_MS = 50 * 60 * 60_000;
 
 export default function JobPage() {
   const { id } = useParams<{ id: string }>();
