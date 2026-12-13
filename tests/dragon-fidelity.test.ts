@@ -262,15 +262,13 @@ describe("look-again compares a Large creature to the reference silhouette", () 
   });
 });
 
-describe("Large builds use Fable; Small and Medium stay on Opus 5.5", () => {
-  it("designParams picks the model by size", () => {
-    expect(designParams([], "L").model).toBe("claude-fable-5-2");
-    expect(designParams([], "M").model).toBe("claude-opus-5-5");
-    expect(designParams([], "S").model).toBe("claude-opus-5-5");
+describe("Every size designs on Opus 5.5", () => {
+  it("designParams uses Opus 5.5 for every size", () => {
+    for (const size of ["S", "M", "L"] as const) expect(designParams([], size).model).toBe("claude-opus-5-5");
   });
-  it("background jobs send every batch for a Large build to Fable, and keep effort high", async () => {
-    expect((designParams([], "L") as { output_config?: { effort?: string } }).output_config?.effort).toBe("high");
-    expect((await lookAgainText(dragonIdea, "L")).models.every((m) => m === "claude-fable-5-2")).toBe(true);
+  it("background jobs send every batch to Opus 5.5, Large with xhigh effort", async () => {
+    expect((designParams([], "L") as { output_config?: { effort?: string } }).output_config?.effort).toBe("xhigh");
+    expect((await lookAgainText(dragonIdea, "L")).models.every((m) => m === "claude-opus-5-5")).toBe(true);
     expect((await lookAgainText("a red tower", "S")).models.every((m) => m === "claude-opus-5-5")).toBe(true);
   });
 });

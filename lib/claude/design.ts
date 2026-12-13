@@ -7,7 +7,7 @@ import { planSteps } from "../geometry/steps";
 import { BUILD_SCHEMA, SYSTEM_PROMPT } from "./prompt";
 
 const MODEL = "claude-opus-5-5";
-const LARGE_MODEL = "claude-fable-5-2";
+const EFFORT = { S: "medium", M: "high", L: "xhigh" } as const;
 export const MAX_ATTEMPTS = 4; // first design + up to 3 fix rounds
 
 export const KID_MESSAGES = {
@@ -36,10 +36,10 @@ const DraftSchema = z.object({
 
 export function designParams(messages: Anthropic.Beta.BetaMessageParam[], size?: Build["size"]): Anthropic.Beta.MessageCreateParamsNonStreaming {
   return {
-    model: size === "L" ? LARGE_MODEL : MODEL,
+    model: MODEL,
     max_tokens: 128000,
     thinking: { type: "adaptive" },
-    output_config: { effort: "high", format: { type: "json_schema", schema: BUILD_SCHEMA } },
+    output_config: { effort: size ? EFFORT[size] : "high", format: { type: "json_schema", schema: BUILD_SCHEMA } },
     cache_control: { type: "ephemeral" },
     system: SYSTEM_PROMPT,
     messages,

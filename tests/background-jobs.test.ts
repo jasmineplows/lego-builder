@@ -62,7 +62,7 @@ const firstReq = (h: ReturnType<typeof harness>) => (h.deps.batches.create.mock.
 const enqueuedSeq = (h: ReturnType<typeof harness>) => (h.deps.enqueue.mock.calls.at(-1) as unknown as [{ id: string; seq: number; delaySeconds: number }])[0];
 
 describe("tick state machine", () => {
-  it("queued: submits one batch with the same model, prompt, schema, adaptive thinking and high effort, then re-enqueues", async () => {
+  it("queued: submits one batch with the same model, prompt, schema, adaptive thinking and the size's effort, then re-enqueues", async () => {
     const h = harness(newJob());
     await tick({ id: "job1", seq: 1 }, h.deps);
     expect(h.deps.batches.create).toHaveBeenCalledTimes(1);
@@ -70,7 +70,7 @@ describe("tick state machine", () => {
     expect(p.model).toBe("claude-opus-5-5");
     expect(p.system).toBe(SYSTEM_PROMPT);
     expect(p.thinking).toEqual({ type: "adaptive" });
-    expect(p.output_config).toMatchObject({ effort: "high", format: { type: "json_schema", schema: BUILD_SCHEMA } });
+    expect(p.output_config).toMatchObject({ effort: "medium", format: { type: "json_schema", schema: BUILD_SCHEMA } });
     expect(p).not.toHaveProperty("fallbacks");
     expect(p).not.toHaveProperty("stream");
     expect(h.job()).toMatchObject({ status: "running", batchId: "batch_1" });
@@ -83,11 +83,12 @@ describe("tick state machine", () => {
     expect(h.deps.sendEmail).not.toHaveBeenCalled();
   });
 
-  it("effort is high for every size", async () => {
+  it("effort is medium / high / xhigh for S / M / L", async () => {
+    const expected = { S: "medium", M: "high", L: "xhigh" } as const;
     for (const size of ["S", "M", "L"] as const) {
       const h = harness(newJob({ size }));
       await tick({ id: "job1", seq: 1 }, h.deps);
-      expect((firstReq(h).output_config as { effort: string }).effort, size).toBe("high");
+      expect((firstReq(h).output_config as { effort: string }).effort, size).toBe(expected[size]);
     }
   });
 
@@ -129,7 +130,7 @@ describe("tick state machine", () => {
     expect(msgs.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
     expect(JSON.stringify(msgs[2].content)).toMatch(/The checker found 1 problem/);
     expect(JSON.stringify(msgs[2].content)).toMatch(/not connected/);
-    expect((firstReq(h).output_config as { effort: string }).effort).toBe("high");
+    expect((firstReq(h).output_config as { effort: string }).effort).toBe("medium");
     expect(h.job()).toMatchObject({ status: "running", batchId: "batch_1" });
     expect(h.deps.saveBuild).not.toHaveBeenCalled();
     expect(h.deps.sendEmail).not.toHaveBeenCalled();
