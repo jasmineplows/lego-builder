@@ -87,7 +87,7 @@ export async function tick({ id, seq }: { id: string; seq: number }, deps: TickD
     else for (const b of last) if (b.type === "text") requestChars += b.text.length;
     const lookAgain = (next.fallback ?? fallback) !== undefined;
     const params = designParams(msgs, job.size);
-    console.log("design-start", JSON.stringify(attemptStartLog({ attempt: r + 1, size: job.size, model: params.model, effort: "high", requestChars, systemChars: SYSTEM_PROMPT.length, lookAgain })));
+    console.log("design-start", JSON.stringify(attemptStartLog({ attempt: r + 1, size: job.size, model: params.model, effort: params.output_config?.effort ?? "high", requestChars, systemChars: SYSTEM_PROMPT.length, lookAgain })));
     let batch: { id: string };
     try {
       batch = await deps.batches.create({ requests: [{ custom_id: id, params }] });
