@@ -79,7 +79,6 @@ class Shim:
         self.thread.start()
 
     def execute(self, cmd):
-        import base64
         cmd = [str(x) for x in cmd]
         op = cmd[0].upper()
         self.commands.append(op)
@@ -100,7 +99,7 @@ class Shim:
                 return {'error': str(e)}
         try:
             if op == 'HGETALL':
-                flat = self.r.execute_command('HGETALL', cmd[1], **{})
+                return {'result': [v for pair in self.r.hgetall(cmd[1]).items() for v in pair]}
             res = self.r.execute_command(*cmd)
             if op == 'ZRANGE' and 'WITHSCORES' in [a.upper() for a in cmd]:
                 # redis-py pairs scores; Upstash returns a flat array.
@@ -140,20 +139,6 @@ def main():
             ss, rs = Shim(src), Shim(rest)
             shims += [ss, rs]
 
-            def fix_hash(shim):
-                original = shim.execute
-                def execute(cmd):
-                    if str(cmd[0]).upper() == 'HGETALL':
-                        shim.commands.append('HGETALL')
-                        try:
-                            h = shim.r.hgetall(cmd[1])
-                            return {'result': [v for pair in h.items() for v in pair]}
-                        except Exception as e:
-                            return {'error': str(e)}
-                    return original(cmd)
-                shim.execute = execute
-            for s in shims: fix_hash(s)
-
             base = {k: v for k, v in os.environ.items() if k not in [
                 'UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN','KV_REST_API_URL','KV_REST_API_TOKEN',
                 'BACKUP_DIR','RESTORE_REDIS_URL','RESTORE_REDIS_TOKEN']}
@@ -190,7 +175,7 @@ def main():
             files = list(out.glob('*.json'))
             assert len(files) == 1, files
             backup = files[0]
-            assert any(c.isdigit() for c in backup.name) and '202' in backup.name, backup.name
+            assert '202' in backup.name, backup.name
             data = json.loads(backup.read_text())
             assert isinstance(data, dict)
             assert TOKEN not in backup.read_text()
