@@ -1,4 +1,5 @@
-import os, sys, json, subprocess, tempfile, time, socket, threading, pathlib, shutil
+import os, json, subprocess, tempfile, time, socket, threading, pathlib, shutil
+from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import redis
 
@@ -14,6 +15,8 @@ def binary(name, env):
 
 SERVER = binary('redis-server', 'REDIS_SERVER')
 TOKEN = 'local-test-token'
+WRITABLE_TOKEN = 'local-write-token'
+READ_ONLY = {'GET','MGET','HGETALL','LRANGE','SMEMBERS','ZRANGE','TTL','PTTL','PEXPIRETIME','EXPIRETIME','TIME','TYPE','EXISTS'}
 
 def free_port():
     with socket.socket() as s:
@@ -44,6 +47,11 @@ class Shim:
         self.r = r
         self.commands = []
         self.fail = False
+        self.readonly = False
+        self.allow_scan = False
+        self.denied = []
+        self.scan_calls = 0
+        self.fail_later_scan = False
         shim = self
         class H(BaseHTTPRequestHandler):
             def log_message(self, *args): pass
@@ -82,7 +90,13 @@ class Shim:
         cmd = [str(x) for x in cmd]
         op = cmd[0].upper()
         self.commands.append(op)
+        if self.readonly and op not in READ_ONLY and not (op == 'SCAN' and self.allow_scan):
+            self.denied.append(op)
+            return {'error': "NOPERM this user has no permissions to run the '" + op.lower() + "' command"}
         if op == 'SCAN':
+            self.scan_calls += 1
+            if self.fail_later_scan and self.scan_calls > 1:
+                return {'error': "NOPERM scan permission revoked"}
             # Small pages and duplicate keys exercise SCAN iteration and deduplication.
             args = cmd[1:]
             if 'COUNT' in [a.upper() for a in args]:
@@ -100,6 +114,8 @@ class Shim:
         try:
             if op == 'HGETALL':
                 return {'result': [v for pair in self.r.hgetall(cmd[1]).items() for v in pair]}
+            if op == 'SMEMBERS':
+                return {'result': sorted(self.r.smembers(cmd[1]))}
             res = self.r.execute_command(*cmd)
             if op == 'ZRANGE' and 'WITHSCORES' in [a.upper() for a in cmd]:
                 # redis-py pairs scores; Upstash returns a flat array.
@@ -137,12 +153,13 @@ def main():
                 procs.append(p); dbs.append((r, port))
             src, rest, tcp = [d[0] for d in dbs]
             ss, rs = Shim(src), Shim(rest)
+            ss.readonly = True
             shims += [ss, rs]
 
             base = {k: v for k, v in os.environ.items() if k not in [
-                'UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN','KV_REST_API_URL','KV_REST_API_TOKEN',
+                'UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN','UPSTASH_REDIS_READONLY_TOKEN','KV_REST_API_URL','KV_REST_API_TOKEN',
                 'BACKUP_DIR','RESTORE_REDIS_URL','RESTORE_REDIS_TOKEN']}
-            base.update(UPSTASH_REDIS_REST_URL=ss.url, UPSTASH_REDIS_REST_TOKEN=TOKEN)
+            base.update(UPSTASH_REDIS_REST_URL=ss.url, UPSTASH_REDIS_READONLY_TOKEN=TOKEN)
 
             def run(script, *args, env=None, ok=True):
                 p = subprocess.run(['node', str(ROOT/'scripts'/script), *map(str,args)], cwd=tmp,
@@ -152,20 +169,28 @@ def main():
                 assert 'private-sample-value' not in p.stdout + p.stderr, 'backup data leaked to output'
                 return p
 
-            src.set('bb:string', 'private-sample-value')
-            src.set('bb:json', json.dumps({'a': [1,2], 'text': 'tūī 🧱'}))
-            src.set('bb:empty', '')
-            src.set('__proto__', 'special')
-            src.hset('bb:hash', mapping={'email':'example', '__proto__':'x', 'empty':''})
-            src.rpush('bb:list', 'a', 'b', 'a', '')
-            src.sadd('bb:set', 'one', 'two', '三')
-            src.zadd('bb:zset', {'a':1.5, 'b':-2, 'c':0, 'd':float('inf')})
+            src.set('bb:inventory', 'private-sample-value')
+            src.set('bb:build:json', json.dumps({'a': [1,2], 'text': 'tūī 🧱'}))
+            src.set('bb:build:empty', '')
+            src.set('bb:build:__proto__', 'special')
+            src.hset('bb:build:hash', mapping={'email':'example', '__proto__':'x', 'empty':''})
+            src.rpush('bb:build:list', 'a', 'b', 'a', '')
+            src.sadd('bb:build:set', 'one', 'two', '三')
+            src.zadd('bb:build:zset', {'a':1.5, 'b':-2, 'c':0, 'd':float('inf')})
+            src.set('bb:builds', json.dumps([{'id':i,'title':'Build'} for i in ['json','empty','__proto__','hash','list','set','zset','expires','expires','deleted']]))
             for i in range(25):
-                src.set('bb:extra:' + str(i), str(i))
-            for k in ['bb:string','bb:hash','bb:list','bb:set','bb:zset']:
+                src.set('bb:feedback:' + str(i), json.dumps({'id':str(i),'email':'example'}))
+            src.set('bb:feedback', json.dumps([str(i) for i in range(25)]))
+            today = datetime.now(timezone.utc)
+            for offset in range(3):
+                day = (today - timedelta(days=offset)).strftime('%Y-%m-%d')
+                src.set('bb:daily:' + day, str(offset + 1), ex=600)
+            src.set('bb:credit-alert', '1', ex=600)
+            for k in ['bb:inventory','bb:build:hash','bb:build:list','bb:build:set','bb:build:zset']:
                 src.pexpire(k, 600000)
-            src.set('bb:expires', 'gone', px=1500)
+            src.set('bb:build:expires', 'gone', px=3000)
             expected = snapshot(src)
+            src.set('bb:job:unindexed', json.dumps({'id':'unindexed','email':'example'}))
             deadlines = {k: src.execute_command('PEXPIRETIME', k) for k in expected}
 
             out = pathlib.Path(tmp)/'out'
@@ -180,20 +205,52 @@ def main():
             assert isinstance(data, dict)
             assert TOKEN not in backup.read_text()
             assert backup.stat().st_mode & 0o077 == 0, 'backup file must be private'
-            assert 'SCAN' in ss.commands and 'KEYS' not in ss.commands
+            assert not set(ss.commands).intersection({'KEYS','EVAL','EVALSHA'})
+            assert set(ss.denied) <= {'SCAN'}, 'backup attempted a forbidden command'
             writes = {'SET','DEL','HSET','RPUSH','LPUSH','SADD','ZADD','FLUSHDB','FLUSHALL','EXPIRE','PEXPIRE','PEXPIREAT','RESTORE'}
             assert not writes.intersection(ss.commands), 'backup wrote to source'
-            assert snapshot(src) == expected
+            actual_source = snapshot(src)
+            actual_source.pop('bb:job:unindexed')
+            assert actual_source == expected
+            assert set(e['key'] for e in data['keys']) == set(expected), 'fallback backup keys differ'
 
-            alt = {k:v for k,v in base.items() if not k.startswith('UPSTASH_')}
             second = pathlib.Path(tmp)/'second'
-            alt.update(KV_REST_API_URL=ss.url, KV_REST_API_TOKEN=TOKEN, BACKUP_DIR=str(second))
+            alt = {**base, 'BACKUP_DIR':str(second),
+                   'UPSTASH_REDIS_REST_TOKEN':WRITABLE_TOKEN,
+                   'KV_REST_API_URL':ss.url, 'KV_REST_API_TOKEN':WRITABLE_TOKEN}
             run('backup-redis.mjs', env=alt)
             run('backup-redis.mjs', env=alt)
             assert len(list(second.glob('*.json'))) == 2, 'backups must not overwrite each other'
 
-            time.sleep(1.6)
-            expected.pop('bb:expires')
+            rejected = pathlib.Path(tmp)/'rejected'
+            old_only = {k:v for k,v in alt.items() if k != 'UPSTASH_REDIS_READONLY_TOKEN'}
+            old_only['BACKUP_DIR'] = str(rejected)
+            before_requests = len(ss.commands)
+            run('backup-redis.mjs', env=old_only, ok=False)
+            missing_url = {k:v for k,v in base.items() if k != 'UPSTASH_REDIS_REST_URL'}
+            missing_url.update(KV_REST_API_URL=ss.url, BACKUP_DIR=str(rejected))
+            run('backup-redis.mjs', env=missing_url, ok=False)
+            assert len(ss.commands) == before_requests, 'backup fell back to other credentials'
+            assert not rejected.exists() or not list(rejected.iterdir())
+
+            ss.allow_scan = True
+            full = pathlib.Path(tmp)/'full'
+            run('backup-redis.mjs', full)
+            full_data = json.loads(next(full.glob('*.json')).read_text())
+            full_keys = [e['key'] for e in full_data['keys']]
+            assert 'bb:job:unindexed' in full_keys, 'SCAN backup missed unindexed job'
+            assert set(expected) - {'bb:build:expires'} <= set(full_keys)
+            assert len(full_keys) == len(set(full_keys))
+
+            ss.fail_later_scan = True
+            ss.scan_calls = 0
+            run('backup-redis.mjs', rejected, ok=False)
+            assert not rejected.exists() or not list(rejected.iterdir())
+            ss.fail_later_scan = False
+            ss.allow_scan = False
+
+            time.sleep(3.1)
+            expected.pop('bb:build:expires')
             rest_env = {**base, 'RESTORE_REDIS_URL':rs.url, 'RESTORE_REDIS_TOKEN':TOKEN}
             tcp_env = {**base, 'RESTORE_REDIS_URL':'redis://127.0.0.1:' + str(dbs[2][1])}
 
@@ -213,15 +270,15 @@ def main():
                         assert 0 < ttl <= 600000, (k, ttl)
                         assert abs(target.execute_command('PEXPIRETIME', k) - deadlines[k]) < 5000, k
 
-            rest.set('bb:hash', 'conflicting type')
+            rest.set('bb:build:hash', 'conflicting type')
             rest.set('unrelated', 'keep')
             before = snapshot(rest)
             run('restore-redis.mjs', backup, env=rest_env, ok=False)
             assert snapshot(rest) == before
             run('restore-redis.mjs', backup, '--force', env=rest_env)
             assert snapshot(rest) == {**expected, 'unrelated': ('string','keep')}
-            assert rest.pttl('bb:json') == -1
-            assert rest.pttl('bb:hash') > 0
+            assert rest.pttl('bb:build:json') == -1
+            assert rest.pttl('bb:build:hash') > 0
 
             invalid = pathlib.Path(tmp)/'invalid.json'
             invalid.write_text('{"not":"a backup"}')
@@ -234,6 +291,13 @@ def main():
             run('backup-redis.mjs', failed, ok=False)
             assert not failed.exists() or not list(failed.iterdir())
             run('backup-redis.mjs', failed, env={k:v for k,v in base.items() if not k.startswith('UPSTASH_')}, ok=False)
+
+            ss.fail = False
+            original_index = src.get('bb:builds')
+            src.set('bb:builds', 'not-json')
+            run('backup-redis.mjs', failed, ok=False)
+            assert not failed.exists() or not list(failed.iterdir())
+            src.set('bb:builds', original_index)
 
             check = subprocess.run(['git','check-ignore','-q','backups/example.json'], cwd=ROOT)
             assert check.returncode == 0, 'backups/ must be gitignored'

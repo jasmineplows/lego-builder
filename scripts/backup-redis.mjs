@@ -2,8 +2,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
-const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
+const url = process.env.UPSTASH_REDIS_REST_URL;
+const token = process.env.UPSTASH_REDIS_READONLY_TOKEN;
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = path.resolve(process.argv[2] ?? process.env.BACKUP_DIR ?? path.join(root, "backups"));
 
@@ -11,6 +11,7 @@ const READ = {
   string: (key) => ["GET", key],
   hash: (key) => ["HGETALL", key],
   list: (key) => ["LRANGE", key, 0, -1],
+  set: (key) => ["SMEMBERS", key],
   zset: (key) => ["ZRANGE", key, 0, -1, "WITHSCORES"],
 };
 
@@ -21,32 +22,74 @@ async function post(endpoint, body) {
     body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`Redis request failed (${res.status}): ${json.error ?? "no detail"}`);
+  if (!res.ok) {
+    const err = new Error(`Redis request failed (${res.status}): ${json.error ?? "no detail"}`);
+    err.denied = (res.status === 400 || res.status === 403) && isDenied(json.error);
+    throw err;
+  }
   return json;
+}
+
+function isDenied(message) {
+  return /NOPERM|no permissions?|not allowed|permission/i.test(String(message ?? ""));
 }
 
 async function scanKeys() {
   const keys = new Set();
   let cursor = "0";
   do {
-    const { result, error } = await post("", ["SCAN", cursor, "COUNT", 1000]);
-    if (error) throw new Error(`SCAN failed: ${error}`);
-    cursor = String(result[0]);
-    for (const key of result[1]) keys.add(key);
+    const started = cursor !== "0";
+    try {
+      const [{ result, error }] = await post("/pipeline", [["SCAN", cursor, "COUNT", 1000]]);
+      if (error) throw Object.assign(new Error(`SCAN failed: ${error}`), { denied: isDenied(error) });
+      cursor = String(result[0]);
+      for (const key of result[1]) keys.add(key);
+    } catch (e) {
+      if (started) e.denied = false;
+      throw e;
+    }
   } while (cursor !== "0");
   return [...keys];
 }
 
-async function scanSet(key) {
-  const members = new Set();
-  let cursor = "0";
-  do {
-    const [{ result, error }] = await post("/pipeline", [["SSCAN", key, cursor, "COUNT", 1000]]);
-    if (error) return [{ error }];
-    cursor = String(result[0]);
-    for (const m of result[1]) members.add(m);
-  } while (cursor !== "0");
-  return [{ result: [...members] }];
+async function readIndex(key) {
+  const [{ result, error }] = await post("/pipeline", [["GET", key]]);
+  if (error) throw new Error(`Redis command failed: ${error}`);
+  if (result === null) return [];
+  let list;
+  try {
+    list = JSON.parse(result);
+  } catch {
+    list = null;
+  }
+  if (!Array.isArray(list)) throw new Error(`Index ${key} is malformed; backup aborted`);
+  return list;
+}
+
+async function knownKeys() {
+  const keys = new Set(["bb:inventory", "bb:builds", "bb:feedback", "bb:credit-alert"]);
+  for (const build of await readIndex("bb:builds")) {
+    if (typeof build?.id !== "string") throw new Error("Index bb:builds is malformed; backup aborted");
+    keys.add(`bb:build:${build.id}`);
+  }
+  for (const id of await readIndex("bb:feedback")) {
+    if (typeof id !== "string") throw new Error("Index bb:feedback is malformed; backup aborted");
+    keys.add(`bb:feedback:${id}`);
+  }
+  for (let days = 0; days < 3; days++) {
+    keys.add(`bb:daily:${new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)}`);
+  }
+  return [...keys];
+}
+
+async function listKeys() {
+  try {
+    return { keys: await scanKeys(), coverage: "scan" };
+  } catch (e) {
+    if (!e.denied) throw e;
+    console.warn("Warning: SCAN is not permitted for this token. Backing up known app keys only; unindexed bb:job:* keys are NOT included. See docs/BACKUP.md.");
+    return { keys: await knownKeys(), coverage: "known-keys" };
+  }
 }
 
 async function dumpKey(key) {
@@ -55,8 +98,8 @@ async function dumpKey(key) {
     if (t.error || e.error) throw new Error(`Redis command failed: ${t.error ?? e.error}`);
     const type = t.result;
     if (type === "none" || e.result === -2) return null;
-    if (!READ[type] && type !== "set") throw new Error(`Unsupported key type "${type}"; backup aborted`);
-    const [{ result, error }] = type === "set" ? await scanSet(key) : await post("/pipeline", [READ[type](key)]);
+    if (!READ[type]) throw new Error(`Unsupported key type "${type}"; backup aborted`);
+    const [{ result, error }] = await post("/pipeline", [READ[type](key)]);
     if (error?.includes("WRONGTYPE")) continue;
     if (error) throw new Error(`Redis command failed: ${error}`);
     if (result === null || (Array.isArray(result) && result.length === 0)) return null;
@@ -66,14 +109,15 @@ async function dumpKey(key) {
 }
 
 async function main() {
-  if (!url || !token) throw new Error("Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_URL and KV_REST_API_TOKEN)");
+  if (!url || !token) throw new Error("Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_READONLY_TOKEN");
   const entries = [];
-  for (const key of await scanKeys()) {
+  const { keys, coverage } = await listKeys();
+  for (const key of keys) {
     const entry = await dumpKey(key);
     if (entry) entries.push(entry);
   }
   const now = new Date();
-  const json = JSON.stringify({ version: 1, createdAt: now.toISOString(), keys: entries });
+  const json = JSON.stringify({ version: 1, createdAt: now.toISOString(), coverage, keys: entries });
 
   mkdirSync(outDir, { recursive: true, mode: 0o700 });
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(".", "");
